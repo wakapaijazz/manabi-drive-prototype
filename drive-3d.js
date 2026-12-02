@@ -9,6 +9,8 @@
   const APPROACH_START = -84;
   const APPROACH_LIMIT = -14;
   const BASE_FOV = 53;
+  const paceForLevel = level => 7 + 1.4 * level;
+  const speedForLevel = level => (28 + 18 * level) / 3.6;
   const DEFAULT_VEHICLE = {id:'blue-racer', style:'racer', body:0x1477d4, trim:0x122840, glass:0x60c9e6};
 
   function makeAsphaltTexture() {
@@ -47,15 +49,13 @@
       this.forward = new THREE.Vector3(0, 0, 1);
       this.followPosition = new THREE.Vector3();
       this.followTarget = new THREE.Vector3();
+      this.carMovement = new THREE.Vector3();
       this.reducedMotion = root.matchMedia?.('(prefers-reduced-motion: reduce)');
       this.stage = 1;
       this.travelSpeed = 0;
       this.boost = 0;
       this.debugTopDown = false;
-      this.stageScenery = null;
-      this.stageMaterials = [];
-      this.stageDeckMaterial = null;
-      this.stageRoadZones = [];
+      this.sections = [];
       this.vehicle = {...DEFAULT_VEHICLE};
       this.materials = {
         road: new THREE.MeshStandardMaterial({color: 0x465155, map: makeAsphaltTexture(), roughness: .98, side: THREE.DoubleSide}),
@@ -74,7 +74,6 @@
       this.setStage(1);
       this.applyVehiclePalette(this.vehicle);
       this.createCar(this.vehicle);
-      this.roadGroup = null;
       this.resize();
       this.reset(2);
     }
@@ -88,7 +87,7 @@
 
       this.grassMaterial = new THREE.MeshStandardMaterial({color: 0x60a95f, roughness: 1});
       const grass = new THREE.Mesh(
-        new THREE.PlaneGeometry(700, 700),
+        new THREE.PlaneGeometry(14000, 14000),
         this.grassMaterial
       );
       grass.rotation.x = -Math.PI / 2;
@@ -96,41 +95,45 @@
       this.ground = grass;
       this.scene.add(grass);
 
-      // Fixed scenery remains in world space while the camera moves through it.
-      this.scenery = new THREE.Group();
-      this.scene.add(this.scenery);
+    }
+
+    createTrees(section, material) {
       const trunkMaterial = new THREE.MeshStandardMaterial({color: 0x7e6246, roughness: 1});
-      const leafMaterial = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1});
+      section.materials.push(trunkMaterial);
       const treeGeometry = new THREE.ConeGeometry(2.1, 5.2, 8);
       const trunkGeometry = new THREE.CylinderGeometry(.35, .5, 2.2, 6);
-      this.treeTrunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, 62);
-      this.treeLeaves = new THREE.InstancedMesh(treeGeometry, leafMaterial, 62);
-      this.treeTops = new THREE.InstancedMesh(treeGeometry, leafMaterial, 62);
-      this.treeTrunks.frustumCulled = false;
-      this.treeLeaves.frustumCulled = false;
-      this.treeTops.frustumCulled = false;
-      this.treeTrunks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.treeLeaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.trees = [];
-      for (let i = 0; i < 62; i++) {
+      const trees = [];
+      const {outline, entryZ, exitZ} = section.road;
+      for (let i = 0; i < (exitZ - entryZ - 12) / 5; i++) {
         const side = i % 2 ? 1 : -1;
-        const z = -145 + Math.floor(i / 2) * 9.4;
+        const z = entryZ + 6 + Math.floor(i / 2) * 10;
         const x = side * (20 + ((i * 47) % 27));
-        this.trees.push({x, z});
-        this.treeLeaves.setColorAt(i, new THREE.Color([0x306a50, 0x477a49, 0x526e44][i % 3]));
-        this.treeTops.setColorAt(i, new THREE.Color([0x41835d, 0x507c4d, 0x648551][i % 3]));
+        if (![-5, 0, 5].some(dx => [-5, 0, 5].some(dz => G.containsPoint(outline, {x:x + dx, z:z + dz})))) trees.push({x, z, seed:i});
       }
-      this.scenery.add(this.treeTrunks, this.treeLeaves, this.treeTops);
-      const hillMat = new THREE.MeshStandardMaterial({color: 0x76b884, roughness: 1});
-      this.hillMaterial = hillMat;
-      this.hills = [];
-      for (let i = 0; i < 7; i++) {
-        const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10), hillMat);
-        hill.scale.set(26 + i % 3 * 8, 8 + i % 2 * 5, 20);
-        hill.position.set((i - 3) * 45, -2, 222 + i % 2 * 15);
-        this.scene.add(hill);
-        this.hills.push(hill);
+      if (!trees.length) return;
+      const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, trees.length);
+      const leaves = new THREE.InstancedMesh(treeGeometry, material, trees.length);
+      const tops = new THREE.InstancedMesh(treeGeometry, material, trees.length);
+      const pose = new THREE.Object3D();
+      const colors = [0x306a50, 0x477a49, 0x526e44];
+      const tint = new THREE.Color();
+      for (const [i, {x, z, seed}] of trees.entries()) {
+        const scale = .75 + seed % 5 * .13;
+        pose.scale.setScalar(scale);
+        pose.position.set(x, 1.1, z);
+        pose.updateMatrix();
+        trunks.setMatrixAt(i, pose.matrix);
+        pose.position.y = 4.1;
+        pose.updateMatrix();
+        leaves.setMatrixAt(i, pose.matrix);
+        leaves.setColorAt(i, tint.setHex(colors[seed % 3]));
+        pose.position.y += 1.78 * scale;
+        pose.scale.setScalar(scale * .67);
+        pose.updateMatrix();
+        tops.setMatrixAt(i, pose.matrix);
+        tops.setColorAt(i, tint.multiplyScalar(1.22));
       }
+      section.scenery.add(trunks, leaves, tops);
     }
 
     createSky() {
@@ -198,13 +201,12 @@
 
     setStage(stage = 1) {
       const palettes = {
-        1: {sky:0x3588c5, fog:0xc2e2ee, light:0xffefbb, sun:[-.46,.22,1], grass:0x548244, hill:0x6d9978, edge:0xf1dda5},
-        2: {sky:0x5f6d9c, fog:0xf0ad85, light:0xffbc80, sun:[.31,.12,1], grass:0x5b6958, hill:0x876d74, edge:0xf0d28b},
-        3: {sky:0x090e28, fog:0x35466a, light:0xb2d6ff, sun:[-.34,.22,1], grass:0x20374a, hill:0x3d526a, edge:0xc6d9ee}
+        1: {sky:0x3588c5, fog:0xc2e2ee, light:0xffefbb, sun:[-.46,.22,1], grass:0x548244, edge:0xf1dda5},
+        2: {sky:0x5f6d9c, fog:0xf0ad85, light:0xffbc80, sun:[.31,.12,1], grass:0x5b6958, edge:0xf0d28b},
+        3: {sky:0x090e28, fog:0x35466a, light:0xb2d6ff, sun:[-.34,.22,1], grass:0x20374a, edge:0xc6d9ee}
       };
       const palette = palettes[stage] || palettes[1];
       const nextStage = Number(stage) || 1;
-      const needsScenery = this.stage !== nextStage || !this.stageScenery;
       this.stage = nextStage;
       const sky = this.sky.material.uniforms;
       sky.zenith.value.setHex(palette.sky);
@@ -218,42 +220,32 @@
       this.ambient.color.setHex(this.stage === 3 ? 0x95baff : 0xe1efff);
       this.scene.fog.color.setHex(palette.fog);
       this.grassMaterial?.color.setHex(palette.grass);
-      this.hillMaterial?.color.setHex(palette.hill);
       this.materials.edge.color.setHex(palette.edge);
       this.ground.position.y = this.stage === 3 ? -22 : -.04;
-      this.treeTrunks.visible = this.stage !== 3;
-      this.treeLeaves.visible = this.stage !== 3;
-      this.treeTops.visible = this.stage !== 3;
-      for (const hill of this.hills) hill.visible = this.stage !== 2 && this.stage !== 3;
-      if (needsScenery) this.createStageScenery();
     }
 
-    clearStageScenery() {
-      if (this.stageScenery) {
-        this.scene.remove(this.stageScenery);
-        this.stageScenery.traverse(object => { if (object.geometry) object.geometry.dispose(); });
-      }
-      for (const material of this.stageMaterials) material.dispose();
-      this.stageScenery = null;
-      this.stageMaterials = [];
-      this.stageDeckMaterial = null;
-      this.stageRoadZones = [];
+    disposeSection(section) {
+      this.scene.remove(section.group);
+      const geometries = new Set();
+      section.group.traverse(object => {
+        if (object.geometry) geometries.add(object.geometry);
+        if (object.isInstancedMesh) object.dispose();
+      });
+      for (const geometry of geometries) geometry.dispose();
+      for (const material of section.materials) material.dispose();
     }
 
-    createStageScenery() {
-      this.clearStageScenery();
-      const group = new THREE.Group();
+    createStageScenery(section) {
+      const {scenery:group, materials, road:{entryZ, exitZ}} = section;
       group.name = `stage-${this.stage}-scenery`;
-      this.stageScenery = group;
-      this.scene.add(group);
       const material = (color, options = {}) => {
         const value = new THREE.MeshStandardMaterial({color, roughness:.82, ...options});
-        this.stageMaterials.push(value);
+        materials.push(value);
         return value;
       };
       const basic = (color) => {
         const value = new THREE.MeshBasicMaterial({color});
-        this.stageMaterials.push(value);
+        materials.push(value);
         return value;
       };
       const addBox = (width, height, depth, x, y, z, mat) => {
@@ -293,12 +285,10 @@
         mountain.position.set(x, y, z);
         group.add(mountain);
       };
-      const protectFromRoad = (object, x, z, radius) => {
-        this.stageRoadZones.push({object, x, z, radius});
-      };
+      if (this.stage !== 3) this.createTrees(section, material(0xffffff));
       const postBases = [], reflectors = [];
       // All foreground props terminate before the existing junction boundary starts to curve.
-      for (let z = -151; z <= -19; z += 6.6) {
+      for (let z = entryZ + 4; z <= -19; z += 6.6) {
         for (const side of [-1, 1]) {
           const x = side * (this.stage === 3 ? 6.2 : 8.1);
           postBases.push([x, .33, z, .15, .68, .18]);
@@ -311,16 +301,16 @@
       if (this.stage === 1) {
         const mountain = material(0x5d8e9a);
         const snow = material(0xd9edf0);
-        addMountain(-105, 18, 234, 42, 38, mountain);
-        addMountain(-35, 13, 244, 34, 28, mountain);
-        addMountain(42, 17, 230, 39, 36, mountain);
-        addMountain(108, 12, 241, 34, 27, mountain);
-        addMountain(-105, 35, 223, 11, 12, snow);
-        addMountain(42, 34, 218, 10, 12, snow);
+        addMountain(-123, 17, 78, 37, 40, mountain);
+        addMountain(129, 20, 78, 38, 46, mountain);
+        addMountain(-162, 12, 67, 40, 33, mountain);
+        addMountain(169, 14, 72, 39, 37, mountain);
+        addMountain(-123, 35, 74, 9, 11, snow);
+        addMountain(129, 42, 75, 10, 12, snow);
         const rocks = [], meadow = [];
         for (let i = 0; i < 140; i++) {
           const side = i % 2 ? 1 : -1;
-          const z = -152 + (i * 47) % 134;
+          const z = entryZ + 4 + (i * 47) % (-22 - entryZ);
           const x = side * (10 + (i * 29) % 44 * .64);
           if (i % 9 === 0) rocks.push([x, .21, z, 1.1 + i % 5 * .26, .4, .8, i * .38]);
           else meadow.push([x, -.01, z, 1.7 + i % 7 * .6, .038, 1.5 + i % 3, i * .3]);
@@ -335,10 +325,11 @@
         const glassWindows = [], litWindows = [];
         const pole = material(0x37485a, {metalness:.35, roughness:.55});
         const lamp = basic(0xfff0b0);
-        for (let i = 0; i < 24; i++) {
+        const buildingRows = Math.floor((86 - entryZ) / 20);
+        for (let i = 0; i < buildingRows * 2; i++) {
           const side = i % 2 ? 1 : -1;
           const depth = Math.floor(i / 2);
-          const z = -142 + depth * 20;
+          const z = entryZ + 10 + depth * 20;
           // Close buildings are entirely on the straight approach. Beyond it,
           // even the widest branch stays well inside the far skyline.
           const x = side * (z < -34 ? 22 + depth % 3 * 7 : 91 + depth % 3 * 8);
@@ -359,8 +350,7 @@
         boxInstances(glassWindows, basic(0x3e536e));
         boxInstances(litWindows, basic(0xffcf9c));
         // 街灯は分岐前の直線区間だけに置き、曲がった先の走行ラインには入れない。
-        for (let i = 0; i < 6; i++) {
-          const z = -142 + i * 22;
+        for (let z = entryZ + 6; z < -23; z += 22) {
           for (const x of [-9.2, 9.2]) {
             const fixture = new THREE.Group();
             fixture.position.set(x, 0, z);
@@ -371,40 +361,39 @@
             const glow = new THREE.Mesh(new THREE.SphereGeometry(.32, 10, 8), lamp);
             glow.position.set(x < 0 ? 1.1 : -1.1, 5.9, 0);
             fixture.add(glow);
-            protectFromRoad(fixture, x, z, 1.8);
           }
         }
         const tower = material(0x6f8096);
-        addBox(5, 28, 5, -74, 14, 220, tower);
-        addBox(5, 36, 5, 78, 18, 230, tower);
+        addBox(5, 28, 5, -115, 14, 96, tower);
+        addBox(5, 36, 5, 118, 18, 98, tower);
         return;
       }
 
       // Stage 3: a raised expressway with barriers, support columns and a lit skyline.
       const concrete = material(0x67758b);
       const concreteDark = material(0x3b485e);
-      this.stageDeckMaterial = concreteDark;
       const rail = material(0x9aa8b8, {metalness:.3, roughness:.55});
       const nightBuilding = material(0x263653);
       const cityLight = basic(0xffd879);
       const mountain = material(0x202d4b);
-      addBox(.38, .88, 136, -6.2, .42, -85, rail);
-      addBox(.38, .88, 136, 6.2, .42, -85, rail);
+      const railLength = -17 - entryZ;
+      addBox(.38, .88, railLength, -6.2, .42, entryZ + railLength / 2, rail);
+      addBox(.38, .88, railLength, 6.2, .42, entryZ + railLength / 2, rail);
       const railLights = [];
-      for (let z = -140; z <= -24; z += 14) {
+      for (let z = entryZ + 4; z <= -24; z += 14) {
         addBox(.38, 1.12, .38, -6.2, .57, z, concrete);
         addBox(.38, 1.12, .38, 6.2, .57, z, concrete);
         railLights.push([-6.2, .98, z - .21, .28, .13, .045], [6.2, .98, z - .21, .28, .13, .045]);
       }
       boxInstances(railLights, basic(0xabdeff));
-      for (let z = -142; z <= 24; z += 42) {
+      for (let z = entryZ + 8; z <= 24; z += 42) {
         addCylinder(.62, 20, -5.8, -11, z, concreteDark, 10);
         addCylinder(.62, 20, 5.8, -11, z, concreteDark, 10);
         addBox(14, .7, 1.1, 0, -1.7, z, concrete);
       }
       const nightBlocks = [], nightWindows = [];
       for (let i = 0; i < 38; i++) {
-        const z = -87 + (i * 17) % 230;
+        const z = entryZ + 7 + (i * 17) % (exitZ - entryZ - 16);
         const x = (i % 2 ? 1 : -1) * (17 + (i * 23) % 80);
         const height = 6 + (i * 7) % 13;
         nightBlocks.push([x, height / 2 - 22, z, 8, height, 9]);
@@ -416,22 +405,9 @@
       }
       boxInstances(nightBlocks, nightBuilding);
       boxInstances(nightWindows, cityLight);
-      addMountain(-115, -1, 234, 48, 35, mountain);
-      addMountain(115, -1, 242, 55, 42, mountain);
-    }
-
-    refreshStageSceneryForRoad(outline) {
-      for (const zone of this.stageRoadZones) {
-        let blocked = G.containsPoint(outline, {x:zone.x, z:zone.z});
-        for (let i = 0; !blocked && i < 8; i++) {
-          const angle = i * Math.PI / 4;
-          blocked = G.containsPoint(outline, {
-            x: zone.x + Math.cos(angle) * zone.radius,
-            z: zone.z + Math.sin(angle) * zone.radius
-          });
-        }
-        zone.object.visible = !blocked;
-      }
+      addMountain(-141, -1, 73, 45, 35, mountain);
+      addMountain(147, -1, 68, 50, 42, mountain);
+      return concreteDark;
     }
 
     applyVehiclePalette(vehicle) {
@@ -665,111 +641,76 @@
       parent.add(new THREE.Mesh(geometry, material));
     }
 
-    createRoad(count) {
-      if (this.roadGroup) {
-        this.scene.remove(this.roadGroup);
-        this.roadGroup.traverse(object => { if (object.geometry) object.geometry.dispose(); });
-      }
-      this.road = G.createRoad(count);
-      this.refreshStageSceneryForRoad(this.road.outline);
+    createSection(count, entryZ, x = 0, z = 0) {
+      const road = G.createRoad(count, {entryZ, linked:true});
+      const {outline, exitZ} = road;
       const group = new THREE.Group();
-      const outline = this.road.outline;
+      const scenery = new THREE.Group();
+      group.add(scenery);
+      group.position.set(x, 0, z);
+      const section = {road, group, scenery, materials:[], x, z};
+      const deckMaterial = this.createStageScenery(section);
       const shape = new THREE.Shape();
       shape.moveTo(outline[0].x, outline[0].z);
-      for (let i = 1; i < outline.length; i++) shape.lineTo(outline[i].x, outline[i].z);
+      for (const p of outline.slice(1)) shape.lineTo(p.x, p.z);
       shape.closePath();
-      if (this.stage === 3 && this.stageDeckMaterial) {
-        const deckGeometry = new THREE.ExtrudeGeometry(shape, {depth:.9, bevelEnabled:false, steps:1});
-        const deck = new THREE.Mesh(deckGeometry, this.stageDeckMaterial);
+      if (deckMaterial) {
+        const deck = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {depth:.9, bevelEnabled:false}), deckMaterial);
         deck.rotation.x = Math.PI / 2;
         deck.position.y = -.02;
-        deck.name = 'elevated-highway-deck';
         group.add(deck);
       }
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), this.materials.road);
       mesh.rotation.x = Math.PI / 2;
-      mesh.name = 'continuous-road-surface';
       group.add(mesh);
 
-      // The painted shoulder follows the actual polygon boundary, never an independently drawn road edge.
+      // Each fork is still one road surface. The joining cross-sections
+      // are identical and have no transverse paint at the ends.
       const edgePaths = [];
       let edge = [outline[0]];
       for (let i = 0; i < outline.length; i++) {
         const a = outline[i];
         const b = outline[(i + 1) % outline.length];
-        const exitCap = a.z > 180 && b.z > 180 && Math.hypot(a.x - b.x, a.z - b.z) < 13;
-        const entryCap = a.z < -150 && b.z < -150;
-        if (exitCap || entryCap) {
+        if ((a.z === entryZ && b.z === entryZ) || (a.z === exitZ && b.z === exitZ)) {
           if (edge.length > 1) edgePaths.push(edge);
           edge = [b];
         } else edge.push(b);
       }
       if (edge.length > 1) edgePaths.push(edge);
       this.addStrips(group, edgePaths, .13, this.materials.edge);
-      // Markings end at the intersection and continue along each branch, not across it.
       const markings = [];
-      for (let z = -155; z < -13; z += 7) markings.push([{x: 0, z}, {x: 0, z: z + 3.4}]);
+      for (let z = entryZ + 2; z < -15; z += 7) markings.push([{x:0, z}, {x:0, z:z + 3.4}]);
       for (let index = 0; index < count; index++) {
-        const route = G.createRoute(count, index, -10);
-        const table = G.sampleRouteByDistance(route, 240);
-        for (let distance = 17; distance < table.length - 2; distance += 7) {
+        const route = G.sampleLinkedRoute(road, index, -10);
+        for (let distance = route.length - 5.4; distance >= 17; distance -= 7) {
           const points = [];
-          for (let step = 0; step <= 5; step++) points.push(G.pointAtDistance(table, Math.min(table.length, distance + step * .55)));
-          if (points.every(p => G.containsPoint(outline, p))) markings.push(points);
-        }
-        // Continue the centre line well beyond the camera's view along the selected exit.
-        const exitX = this.road.exits[this.road.exits.length - 1 - index];
-        const branchSign = exitX < 0 ? -1 : 1;
-        for (let z = count === 2 ? 45 : 67; z < 175; z += 7) {
-          const branchPoint = value => count === 2
-            ? {x: branchSign * (value - 1.24), z: value}
-            : {x: exitX, z: value};
-          const a = branchPoint(z);
-          const b = branchPoint(z + 3.3);
-          if (G.containsPoint(outline, a) && G.containsPoint(outline, b)) markings.push([a, b]);
+          for (let step = 0; step <= 5; step++) points.push(G.pointAtDistance(route, distance + step * .68));
+          markings.push(points);
         }
       }
       this.addStrips(group, markings, .14, this.materials.marking, .035);
       this.scene.add(group);
-      this.roadGroup = group;
-      const treeTransform = new THREE.Object3D();
-      for (let i = 0; i < this.trees.length; i++) {
-        const tree = this.trees[i];
-        const clear = ![-5, 0, 5].some(dx => [-5, 0, 5].some(dz => G.containsPoint(outline, {x: tree.x + dx, z: tree.z + dz})));
-        const scale = clear ? .75 + (i % 5) * .13 : 0;
-        treeTransform.scale.setScalar(scale);
-        treeTransform.position.set(tree.x, 1.1, tree.z);
-        treeTransform.updateMatrix();
-        this.treeTrunks.setMatrixAt(i, treeTransform.matrix);
-        treeTransform.position.y = 4.1;
-        treeTransform.updateMatrix();
-        this.treeLeaves.setMatrixAt(i, treeTransform.matrix);
-        treeTransform.scale.setScalar(scale * .67);
-        treeTransform.position.y += 1.78 * scale;
-        treeTransform.updateMatrix();
-        this.treeTops.setMatrixAt(i, treeTransform.matrix);
-      }
-      this.treeTrunks.instanceMatrix.needsUpdate = true;
-      this.treeLeaves.instanceMatrix.needsUpdate = true;
-      this.treeTops.instanceMatrix.needsUpdate = true;
+      this.sections.push(section);
+      return section;
     }
 
     reset(count, {approachSeconds = 10, parked = false} = {}) {
-      this.count = count;
-      if (this.road?.count !== count || this.roadStage !== this.stage) {
-        this.createRoad(count);
-        this.roadStage = this.stage;
-      }
+      for (const section of this.sections) this.disposeSection(section);
+      this.sections = [];
+      this.nextSection = null;
+      this.section = this.createSection(count, -160);
+      this.speedLevel = 0;
       this.car.position.set(0, 0, APPROACH_START);
       this.car.rotation.set(0, 0, 0);
       this.chassis.rotation.set(0, 0, 0);
       for (const pivot of this.frontPivots) pivot.rotation.y = 0;
       for (const flame of this.exhausts) flame.visible = false;
-      this.phase = parked ? 'parked' : 'approach';
-      this.phaseStartedAt = performance.now();
-      this.pausedAt = parked ? this.phaseStartedAt : null;
-      this.approachSpeed = (APPROACH_LIMIT - APPROACH_START) / approachSeconds;
-      this.travelSpeed = parked ? 0 : this.approachSpeed;
+      this.beginApproach(approachSeconds);
+      if (parked) {
+        this.phase = 'parked';
+        this.pausedAt = this.phaseStartedAt;
+      }
+      this.travelSpeed = parked ? 0 : speedForLevel(0);
       this.boost = 0;
       this.forward.set(0, 0, 1);
       this.camera.fov = BASE_FOV;
@@ -778,39 +719,68 @@
       this.camera.position.set(0, this.stage === 3 ? 7.2 : 5.8, APPROACH_START - 11.5);
       this.lookTarget.set(0, 1.25, APPROACH_START + 14);
       this.camera.lookAt(this.lookTarget);
+      this.lastCarPosition = this.car.position.clone();
       this.render();
+    }
+
+    beginApproach(seconds) {
+      this.phase = 'approach';
+      this.phaseStartedAt = performance.now();
+      this.pausedAt = null;
+      this.approachStartZ = this.car.position.z;
+      this.approachEndZ = this.section.z + APPROACH_LIMIT;
+      this.approachPace = (this.approachEndZ - this.approachStartZ) / seconds;
     }
 
     updateApproach(now) {
       const elapsed = Math.max(0, (now - this.phaseStartedAt) / 1000);
-      const z = APPROACH_START + elapsed * this.approachSpeed;
-      this.car.position.z = Math.min(APPROACH_LIMIT, z);
-      this.travelSpeed = z < APPROACH_LIMIT ? this.approachSpeed : 0;
+      this.car.position.z = Math.min(this.approachEndZ, this.approachStartZ + elapsed * this.approachPace);
     }
 
-    startTurn(index, correct) {
+    startTurn(index, correct, next = {}) {
       this.setPaused(false);
       const now = performance.now();
       if (this.phase === 'approach') this.updateApproach(now);
-      const route = G.createRoute(this.count, index, this.car.position.z);
-      const samples = 320;
-      this.route = G.sampleRouteByDistance(route, samples);
+      const {road, x, z} = this.section;
+      this.route = G.sampleLinkedRoute(road, index, this.car.position.z - z);
+      this.turnDuration = clamp(this.route.length / 69, 3.8, 6.4);
       this.phaseStartedAt = now;
-      this.turnDuration = 3.8;
       this.turnCorrect = correct;
+      this.nextSpeedLevel = next.speedLevel ?? this.speedLevel;
       this.phase = 'turn';
-      this.boost = 0;
-      this.boostDistance = this.route.distances[Math.round(samples * (route.straightPortion + (1 - route.straightPortion) * .64))];
-      this.turnLength = this.route.length * (correct ? 1 : .85);
-      this.initialSpeedRatio = Math.min(.65, this.travelSpeed * this.turnDuration / Math.max(1, this.turnLength));
+      const entryZ = APPROACH_LIMIT - paceForLevel(this.nextSpeedLevel) * (next.approachSeconds ?? 10);
+      const exit = this.route.points.at(-1);
+      this.nextSection = this.createSection(next.count ?? 2, entryZ, x + exit.x, z + exit.z - entryZ);
+      return this.turnDuration;
     }
 
-    stop() {
-      this.setPaused(false);
-      this.stopStartZ = this.car.position.z;
-      this.stopSpeed = Math.min(this.approachSpeed, this.travelSpeed);
-      this.phaseStartedAt = performance.now();
-      this.phase = 'stopping';
+    get canAdvance() {
+      return this.phase === 'link';
+    }
+
+    updateTurn(now) {
+      const t = clamp((now - this.phaseStartedAt) / 1000 / this.turnDuration, 0, 1);
+      const length = this.route.length;
+      const start = Math.max(0, this.approachPace) * this.turnDuration;
+      const end = paceForLevel(this.nextSpeedLevel) * this.turnDuration;
+      // Blend distance with matching entry and exit velocities. The car keeps
+      // rolling along the next piece of pavement when the question changes.
+      const distance = length * t * t * (3 - 2 * t) + start * t * (1 - t) ** 2 - end * t * t * (1 - t);
+      const point = G.pointAtDistance(this.route, distance);
+      const a = G.pointAtDistance(this.route, distance - .35);
+      const b = G.pointAtDistance(this.route, distance + .35);
+      this.car.position.set(this.section.x + point.x, 0, this.section.z + point.z);
+      this.car.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+      this.forward.set(Math.sin(this.car.rotation.y), 0, Math.cos(this.car.rotation.y));
+      const boosted = this.turnCorrect && distance >= this.route.boostAt;
+      if (!this.turnCorrect || boosted) this.speedLevel = this.nextSpeedLevel;
+      if (t >= 1) {
+        this.section = this.nextSection;
+        this.nextSection = null;
+        this.phase = 'link';
+        this.phaseStartedAt += this.turnDuration * 1000;
+      }
+      return boosted;
     }
 
     setPaused(paused) {
@@ -826,43 +796,27 @@
       this.resize();
       if (this.pausedAt !== null) return;
       const reducedMotion = this.reducedMotion?.matches;
-      let steering = 0;
+      const previousHeading = this.car.rotation.y;
+      const now = performance.now();
+      let boosting = false;
       if (this.phase === 'approach') {
-        this.updateApproach(performance.now());
-      } else if (this.phase === 'stopping') {
-        const t = clamp((performance.now() - this.phaseStartedAt) / 850, 0, 1);
-        this.travelSpeed = this.stopSpeed * (1 - t);
-        this.car.position.z = Math.min(APPROACH_LIMIT, this.stopStartZ + this.stopSpeed * .85 * (t - .5 * t * t));
-        this.boost = 0;
+        this.updateApproach(now);
       } else if (this.phase === 'turn') {
-        const elapsed = Math.max(0, (performance.now() - this.phaseStartedAt) / 1000);
-        const t = clamp(elapsed / this.turnDuration, 0, 1);
-        const m = this.initialSpeedRatio;
-        // Match the approach speed, then build speed through the corner.
-        // Correct routes have a steeper acceleration curve towards the exit.
-        const surge = this.turnCorrect ? .26 : 0;
-        const ease = (1 - surge) * t * t + surge * t ** 4;
-        const fraction = m * t + (1 - m) * ease;
-        const distance = this.turnLength * fraction;
-        const p = G.pointAtDistance(this.route, distance);
-        const a = G.pointAtDistance(this.route, Math.max(0, distance - .3));
-        const b = G.pointAtDistance(this.route, Math.min(this.route.length, distance + .3));
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const heading = Math.atan2(dx, dz);
-        const previousHeading = this.car.rotation.y;
-        this.car.position.set(p.x, 0, p.z);
-        this.car.rotation.y = heading;
-        this.forward.set(Math.sin(heading), 0, Math.cos(heading));
-        steering = clamp((heading - previousHeading) / Math.max(dt, .001), -1, 1);
-        this.chassis.rotation.z += (-steering * (this.vehicle.style === 'bike' ? .33 : .17) - this.chassis.rotation.z) * damp(6, dt);
-        for (const pivot of this.frontPivots) pivot.rotation.y += (clamp(steering, -.42, .42) - pivot.rotation.y) * damp(8, dt);
-        const velocity = m + (1 - m) * (2 * (1 - surge) * t + 4 * surge * t ** 3);
-        this.travelSpeed = this.turnLength / this.turnDuration * velocity;
-        const onExit = t > .68 && distance >= this.boostDistance;
-        this.boost += ((this.turnCorrect && onExit ? 1 : 0) - this.boost) * damp(9, dt);
+        boosting = this.updateTurn(now);
+      } else if (this.phase === 'link') {
+        const elapsed = clamp((now - this.phaseStartedAt) / 1000, 0, .6);
+        this.car.position.z = this.section.z + this.section.road.entryZ + elapsed * paceForLevel(this.speedLevel);
       }
-      for (const wheel of this.wheels) wheel.rotation.x += this.travelSpeed * dt / wheel.userData.radius;
+
+      this.travelSpeed += (speedForLevel(this.speedLevel) - this.travelSpeed) * damp(3.2, dt);
+      this.boost += ((boosting ? 1 : 0) - this.boost) * damp(boosting ? 9 : 4, dt);
+      const steering = clamp((this.car.rotation.y - previousHeading) / Math.max(dt, .001), -1, 1);
+      this.chassis.rotation.z += (-steering * (this.vehicle.style === 'bike' ? .33 : .17) - this.chassis.rotation.z) * damp(6, dt);
+      for (const pivot of this.frontPivots) pivot.rotation.y += (clamp(steering, -.42, .42) - pivot.rotation.y) * damp(8, dt);
+      this.carMovement.subVectors(this.car.position, this.lastCarPosition);
+      this.lastCarPosition.copy(this.car.position);
+      const distanceTravelled = this.carMovement.length();
+      for (const wheel of this.wheels) wheel.rotation.x += distanceTravelled / wheel.userData.radius;
       for (const flame of this.exhausts) {
         flame.visible = this.boost > .05;
         const length = .45 + this.boost * (1.15 + Math.sin(time * 37) * .13);
@@ -880,15 +834,18 @@
         const speedBob = Math.sin(time * 22) * cameraEffect * .055;
         const desired = this.followPosition.copy(this.car.position).addScaledVector(this.forward, -11.5 - cameraEffect * 1.2);
         desired.y = (this.stage === 3 ? 7.2 : 5.8) + speedBob - cameraEffect * .55;
-        this.camera.position.lerp(desired, damp(7, dt));
+        this.camera.position.add(this.carMovement).lerp(desired, damp(7, dt));
         const target = this.followTarget.copy(this.car.position).addScaledVector(this.forward, 14 + intensity * 4);
         target.y = 1.25;
-        this.lookTarget.lerp(target, damp(4.5, dt));
+        this.lookTarget.add(this.carMovement).lerp(target, damp(4.5, dt));
         this.camera.lookAt(this.lookTarget);
       } else {
         this.camera.up.set(0, 0, 1);
-        this.camera.position.set(0, 135, -2);
-        this.camera.lookAt(0, 0, -2);
+        this.camera.position.set(this.car.position.x, 135, this.car.position.z);
+        this.camera.lookAt(this.car.position);
+      }
+      while (this.sections[0] !== this.section && this.sections[0].z + this.sections[0].road.exitZ < this.camera.position.z - 38) {
+        this.disposeSection(this.sections.shift());
       }
       this.render();
     }

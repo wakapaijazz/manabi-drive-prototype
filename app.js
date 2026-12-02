@@ -3,7 +3,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const MAX_QUESTIONS = 10;
-  const AUTO_ADVANCE_MS = 4000;
+  const FEEDBACK_MS = 4000;
   const DEFAULT_ANSWER_SECONDS = 10;
   const STAGES = {
     1: {number:'ステージ 01', name:'にじいろの そうげん', badge:'🌤️', theme:'stage-1'},
@@ -63,7 +63,7 @@
 
   let state = {
     subject: 'math', topic: 'mix', stage: 1, grade: 3, number: 1, question: null,
-    coins: 0, streak: 0, correct: 0, wrong: 0, locked: false,
+    coins: 0, streak: 0, correct: 0, wrong: 0, locked: false, speedLevel: 0, queuedQuestion: null,
     mistakes: [], recent: [], sound: true, vehicleId: 'blue-racer'
   };
   const VEHICLES = [
@@ -127,7 +127,7 @@
     clearAdvanceTimer();
     clearAnswerTimer();
     const {subject, topic, stage, grade, sound, vehicleId} = state;
-    state = {subject, topic, stage, grade, sound, vehicleId, number:1, question:null, coins:0, streak:0, correct:0, wrong:0, locked:false, mistakes:[], recent:[]};
+    state = {subject, topic, stage, grade, sound, vehicleId, number:1, question:null, coins:0, streak:0, correct:0, wrong:0, locked:false, speedLevel:0, queuedQuestion:null, mistakes:[], recent:[]};
     updateStage();
     el.finish.hidden = true;
     el.page.inert = false;
@@ -159,6 +159,22 @@
     el.roadChoices.scrollIntoView({block:'nearest', behavior:'instant'});
   }
 
+  function generateQuestion(number) {
+    // まちがえた問題は、すこし後で復習として再出題する
+    const boss = state.stage === 1
+      ? number % 4 === 0
+      : state.stage === 2
+        ? number % 3 === 0
+        : number % 2 === 0;
+    const revisit = state.mistakes.length > 0 && number % 4 === 0 && !boss;
+    const q = revisit ? state.mistakes.shift() : window.StudyQuestions.generateQuestion({
+      subject:state.subject, topic:state.topic, grade:state.grade, recentIds:state.recent, boss,
+      mathLevel: Math.min(window.StudyQuestions.MATH_LEVELS?.length || 8, state.streak + 1)
+    });
+    if (!revisit) state.recent = [...state.recent.slice(-16), q.id];
+    return q;
+  }
+
   function nextQuestion() {
     if (state.number > MAX_QUESTIONS) { showFinish(); return; }
     clearAdvanceTimer();
@@ -166,19 +182,9 @@
     el.feedback.hidden = true;
     el.feedback.classList.remove('is-error');
     resetDriveAnimation();
-    // まちがえた問題は、すこし後で復習として再出題する
-    const boss = state.stage === 1
-      ? state.number % 4 === 0
-      : state.stage === 2
-        ? state.number % 3 === 0
-        : state.number % 2 === 0;
-    const revisit = state.mistakes.length > 0 && state.number % 4 === 0 && !boss;
-    const q = revisit ? state.mistakes.shift() : window.StudyQuestions.generateQuestion({
-      subject:state.subject, topic:state.topic, grade:state.grade, recentIds:state.recent, boss,
-      mathLevel: Math.min(window.StudyQuestions.MATH_LEVELS?.length || 8, state.streak + 1)
-    });
+    const q = state.queuedQuestion ?? generateQuestion(state.number);
+    state.queuedQuestion = null;
     state.question = q;
-    if (!revisit) state.recent = [...state.recent.slice(-16), q.id];
 
     el.qText.textContent = q.question;
     el.qKind.textContent = q.levelTag ? `レベル${q.level}：${q.levelTag}` : (q.tag || ({math:'さんすう',kanji:'かんじ',english:'えいご',juniorEnglish:'中学英語'}[state.subject]));
@@ -210,7 +216,7 @@
     });
     const isBoss = count > 2;
     if (drive.scene) {
-      drive.scene.reset(count, {approachSeconds: answerLimitSeconds(q)});
+      drive.scene.beginApproach(answerLimitSeconds(q));
       drive.scene.setPaused(!canAnswerNow());
     }
     el.world.classList.toggle('is-boss', isBoss);
@@ -251,7 +257,7 @@
       audio.feedback(false);
     }
 
-    startDriveAnimation(which, right, q.choiceCount || q.choices.length);
+    const delay = startDriveAnimation(which, right, q.choiceCount || q.choices.length);
     el.choices[q.correctIndex].classList.add('is-correct');
     if (!right) el.choices[which].classList.add('is-wrong');
     el.choices[q.correctIndex].querySelector('.answer-state').textContent = '✅';
@@ -267,7 +273,7 @@
     el.coins.textContent = state.coins;
     el.streak.textContent = state.streak;
     el.next.focus({preventScroll:true});
-    scheduleAdvance();
+    scheduleAdvance(delay);
   }
 
   function clearAnswerTimer() {
@@ -326,8 +332,8 @@
     state.mistakes.push(q);
     audio.feedback(false);
     el.world.classList.add('is-driving', 'is-wrong-route');
-    el.worldTip.textContent = 'じかんぎれ！ いったん とまろう';
-    if (drive.scene) drive.scene.stop();
+    el.worldTip.textContent = 'じかんぎれ！ スピードダウン';
+    const delay = linkNextQuestion(q.correctIndex, false);
     el.choices[q.correctIndex].classList.add('is-correct');
     el.choices[q.correctIndex].querySelector('.answer-state').textContent = '✅';
     for (const btn of el.choices) btn.disabled = true;
@@ -338,14 +344,16 @@
     el.fText.textContent = `${answerLimitSeconds(q)}びょう たったよ。${q.explanation}`;
     updateProgress(state.number);
     el.streak.textContent = state.streak;
-    scheduleAdvance();
+    scheduleAdvance(delay);
   }
 
   function advance() {
-    if (session !== 'running' || !state.locked) return;
+    if (session !== 'running' || !state.locked) return false;
+    if (drive.scene && !drive.scene.canAdvance) return false;
     clearAdvanceTimer();
     state.number += 1;
     nextQuestion();
+    return true;
   }
 
   function clearAdvanceTimer() {
@@ -355,9 +363,9 @@
     }
   }
 
-  function scheduleAdvance() {
+  function scheduleAdvance(delay) {
     clearAdvanceTimer();
-    const deadline = performance.now() + AUTO_ADVANCE_MS;
+    const deadline = performance.now() + delay;
     const tick = () => {
       if (!state.locked) return;
       const remaining = Math.max(0, deadline - performance.now());
@@ -366,9 +374,7 @@
         ? `ゴールまで ${seconds}びょう`
         : `つぎへ ${seconds}びょう`;
       if (remaining <= 0) {
-        advanceTimer = null;
-        advance();
-        return;
+        if (advance()) return;
       }
       advanceTimer = window.setTimeout(tick, 100);
     };
@@ -384,7 +390,19 @@
       ? (which === 0 ? 'ひだりの みちへ！' : 'みぎの みちへ！')
       : `${which + 1}ばんの みちへ！`;
     el.world.classList.add('is-driving', right ? 'is-correct-route' : 'is-wrong-route');
-    if (drive.scene) drive.scene.startTurn(which, right);
+    return linkNextQuestion(which, right);
+  }
+
+  function linkNextQuestion(which, right) {
+    state.speedLevel = clamp(state.speedLevel + (right ? 1 : -1), 0, MAX_QUESTIONS);
+    state.queuedQuestion = state.number < MAX_QUESTIONS ? generateQuestion(state.number + 1) : null;
+    const next = state.queuedQuestion;
+    const turnDuration = drive.scene?.startTurn(which, right, {
+      speedLevel: state.speedLevel,
+      count: next?.choiceCount ?? next?.choices.length ?? 2,
+      approachSeconds: answerLimitSeconds(next)
+    });
+    return Math.max(FEEDBACK_MS, (turnDuration ?? 0) * 1000 + 180);
   }
 
   function initDriveRenderer() {
@@ -458,7 +476,7 @@
     const active = session === 'running' && document.visibilityState !== 'hidden' && drive.scene.pausedAt === null;
     const speed = active ? drive.scene.travelSpeed : 0;
     const boost = active ? drive.scene.boost : 0;
-    updateDriveReadout(speed, boost);
+    updateDriveReadout(drive.scene.travelSpeed, drive.scene.boost);
     audio.update(speed, boost, active, selectedVehicle().style);
     window.requestAnimationFrame(renderDriveFrame);
   }
@@ -482,7 +500,6 @@
   function showFinish() {
     session = 'finished';
     if (drive.scene) drive.scene.setPaused(true);
-    updateDriveReadout(0, 0);
     audio.update(0, 0, false);
     const stars = state.correct >= 9 ? 3 : state.correct >= 6 ? 2 : 1;
     el.finishStars.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);

@@ -14,8 +14,12 @@ function crosses(a, b, c, d) {
   return x * y < -1e-8 && z * w < -1e-8;
 }
 
-for (const count of [2, 3, 4]) {
-  const {outline} = roadGeometry.createRoad(count);
+const cases = [2, 3, 4].flatMap(count => [
+  {road:roadGeometry.createRoad(count), linked:false},
+  {road:roadGeometry.createRoad(count, {entryZ:-434, linked:true}), linked:true}
+]);
+for (const {road, linked} of cases) {
+  const {outline, count} = road;
   for (let i = 0; i < outline.length; i++) {
     const next = (i + 1) % outline.length;
     for (let j = i + 1; j < outline.length; j++) {
@@ -45,6 +49,24 @@ for (const count of [2, 3, 4]) {
   polygonArea = Math.abs(polygonArea / 2);
   assert.ok(Math.abs(trianglesArea - polygonArea) < polygonArea * 1e-5, `${count} exits: road triangles leave a gap or overlap`);
   mesh.dispose();
+  if (linked) {
+    for (let index = 0; index < count; index++) {
+      const route = roadGeometry.sampleLinkedRoute(road, index, -430);
+      const last = route.points.at(-1);
+      const previous = route.points.at(-2);
+      assert.equal(last.z, road.exitZ);
+      assert.equal(last.x, previous.x, 'the car is straight when it reaches the next inlet');
+      assert.ok(outline.some(p => p.z === last.z && Math.abs(p.x - last.x - 6) < 1e-8));
+      assert.ok(outline.some(p => p.z === last.z && Math.abs(p.x - last.x + 6) < 1e-8));
+      for (let distance = 0; distance < route.length - 3; distance += .9) {
+        const p = roadGeometry.pointAtDistance(route, distance);
+        for (const x of [p.x - 1.6, p.x + 1.6]) {
+          assert.ok(roadGeometry.containsPoint(outline, {x, z:p.z}), `${count}-way link left its lane near ${p.x},${p.z}`);
+        }
+      }
+    }
+    continue;
+  }
   for (const start of [-84, -60, -35, -12]) {
     for (let index = 0; index < count; index++) {
       const route = roadGeometry.createRoute(count, index, start);

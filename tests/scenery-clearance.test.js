@@ -21,7 +21,8 @@ const document = {createElement: () => ({
   })
 })};
 const file = path.join(__dirname, '..', 'drive-3d.js');
-vm.runInNewContext(fs.readFileSync(file, 'utf8'), {window, document, performance});
+let clock = 0;
+vm.runInNewContext(fs.readFileSync(file, 'utf8'), {window, document, performance:{now:() => clock}});
 const drive = new window.DriveScene({getBoundingClientRect: () => ({width:800, height:400})});
 
 function cross(a, b, c) {
@@ -70,10 +71,51 @@ for (const stage of [1, 2, 3]) {
   drive.setStage(stage);
   for (const count of [2, 3, 4]) {
     drive.reset(count, {parked:true});
-    drive.stageScenery.updateMatrixWorld(true);
-    drive.stageScenery.traverseVisible(mesh => {
-      if (mesh.isMesh) checkMesh(mesh, drive.road.outline, stage, count);
+    const {scenery, road} = drive.section;
+    scenery.updateMatrixWorld(true);
+    scenery.traverseVisible(mesh => {
+      if (mesh.isMesh) checkMesh(mesh, road.outline, stage, count);
     });
   }
 }
 console.log('Above-road scenery stays clear of the 2-, 3- and 4-way road outlines in every stage.');
+
+function frame(ms = 16) {
+  clock += ms;
+  drive.update(ms / 1000, clock / 1000);
+}
+
+drive.setStage(3);
+drive.reset(2, {approachSeconds:10});
+let previousSpeed = drive.travelSpeed;
+for (const [nextCount, index, correct, level, seconds] of [
+  [3, 0, true, 1, 10], [4, 0, true, 2, 20], [2, 3, false, 1, 15],
+  [4, 1, true, 2, 10], [2, 2, true, 3, 20], [3, 1, true, 4, 20],
+  [2, 2, true, 5, 20], [4, 0, true, 6, 20], [3, 1, true, 7, 20],
+  [4, 1, true, 8, 20], [2, 3, true, 9, 20], [4, 1, true, 10, 20]
+]) {
+  for (let i = 0; i < 160; i++) frame();
+  const duration = drive.startTurn(index, correct, {count:nextCount, speedLevel:level, approachSeconds:seconds});
+  let lastZ = drive.car.position.z;
+  for (let i = 0; i <= Math.ceil(duration * 1000 / 16) + 2; i++) {
+    frame();
+    assert.ok(drive.car.position.z >= lastZ - 1e-6, 'car never jumps back along the circuit');
+    assert.ok(drive.car.position.z - lastZ < 4, 'motion remains continuous frame to frame');
+    lastZ = drive.car.position.z;
+  }
+  assert.ok(drive.canAdvance);
+  assert.equal(drive.section.road.count, nextCount);
+  assert.ok(correct ? drive.travelSpeed > previousSpeed : drive.travelSpeed < previousSpeed);
+  assert.ok(Math.abs(drive.travelSpeed * 3.6 - (28 + 18 * level)) < 2, 'each result changes cruise speed by one step');
+
+  const car = drive.car.position.clone();
+  const camera = drive.camera.position.clone();
+  previousSpeed = drive.travelSpeed;
+  drive.beginApproach(seconds);
+  assert.ok(car.equals(drive.car.position) && camera.equals(drive.camera.position));
+  assert.equal(drive.travelSpeed, previousSpeed, 'the next question inherits the exact current speed');
+  frame();
+  assert.ok(car.distanceTo(drive.car.position) < .6 && camera.distanceTo(drive.camera.position) < .7);
+  assert.ok(drive.sections.length <= 2, 'old road sections are released during the drive');
+}
+console.log('Across consecutive questions, the car and camera keep moving and cruise speed carries over.');

@@ -6,11 +6,87 @@
   const G = root.RoadGeometry;
   const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
   const damp = (speed, dt) => 1 - Math.exp(-speed * dt);
-  const APPROACH_START = -84;
-  const APPROACH_LIMIT = -14;
-  const BASE_FOV = 53;
-  const paceForLevel = level => 7 + 1.4 * level;
+  const BASE_FOV = 54;
+  const LAUNCH_TIME = .9;
   const speedForLevel = level => (28 + 18 * level) / 3.6;
+  // One fixed arcade scale throughout the race. Compress the range so a fork
+  // remains readable at 208 km/h without crawling through it at 28 km/h.
+  const cruise = level => 30 * Math.sqrt(speedForLevel(level) / speedForLevel(0));
+  const approachDistance = level => 35 + 1.5 * cruise(level);
+  function smooth(t) {
+    t = clamp(t, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  // The exact integral of smoothstep velocity. Distance, wheels, camera and
+  // speedometer all follow this one profile, even when a frame skips a boundary.
+  function motion(from, to, seconds, elapsed) {
+    const t = clamp(elapsed / seconds, 0, 1);
+    return {
+      pace: from + (to - from) * smooth(t),
+      distance: seconds * t * (from + (to - from) * t * t * (1 - .5 * t)) + to * Math.max(0, elapsed - seconds)
+    };
+  }
+
+  // Underdamped suspension, solved analytically to stay stable on slow devices.
+  function spring(state, target, dt) {
+    const x = state.value - target;
+    const speed = state.velocity;
+    const decay = Math.exp(-9 * dt);
+    const cos = Math.cos(12 * dt), sin = Math.sin(12 * dt);
+    state.value = target + decay * (x * cos + (speed + 9 * x) * sin / 12);
+    state.velocity = decay * (speed * cos - (225 * x + 9 * speed) * sin / 12);
+  }
+
+  function turnPlan(route, pace, target, correct) {
+    const bends = route.points.at(-1).x !== 0;
+    const lift = bends ? .03 + .035 * smooth((pace - 30) / 50) : 0;
+    const corner = correct ? Math.max(cruise(0), pace * (1 - lift)) : target;
+    // Lift off the throttle just before turn-in, not when a distant exit
+    // is selected. A wrong answer instead starts coasting immediately.
+    const coast = correct && pace > corner ? Math.max(0, (-10 - route.points[0].z) / pace - .7) : 0;
+    const entryDistance = route.boostAt - pace * coast;
+    const entryTime = Math.min(1.25, 2 * entryDistance / (pace + corner));
+    const apexTime = coast + entryTime + (entryDistance - (pace + corner) * entryTime / 2) / corner;
+    const exitTime = Math.min(1.25, 2 * (route.length - route.boostAt) / (corner + target));
+    const duration = apexTime + exitTime + (route.length - route.boostAt - (corner + target) * exitTime / 2) / target;
+    return {apexTime, exitTime, duration, sample(seconds) {
+      if (seconds < coast) return {pace, distance:pace * seconds};
+      if (seconds < apexTime) {
+        const result = motion(pace, corner, entryTime, seconds - coast);
+        result.distance += pace * coast;
+        return result;
+      }
+      const result = motion(corner, target, exitTime, seconds - apexTime);
+      result.distance += route.boostAt;
+      return result;
+    }};
+  }
+
+  // Only the length of the straight can grow while the child is thinking.
+  // Keep its props and paint fixed in world space, recycling behind the camera.
+  // All parts of a building wrap together at its centre, before the fork.
+  function stream(section, object, front, spacing, centres, rows) {
+    const period = (rows ?? Math.ceil((front - section.road.entryZ) / spacing)) * spacing;
+    const matrices = object.instanceMatrix;
+    const positions = matrices && Float32Array.from({length:object.count}, (_, i) => matrices.array[i * 16 + 14]);
+    const base = object.position.z;
+    if (matrices) {
+      matrices.setUsage(THREE.DynamicDrawUsage);
+      object.frustumCulled = false;
+    }
+    section.streams.push(offset => {
+      const shift = z => z > front ? 0 : period * Math.floor((front - z + offset) / period) - offset;
+      if (!matrices) {
+        object.position.z = base + shift(base);
+        return;
+      }
+      for (let i = 0; i < object.count; i++) {
+        matrices.array[i * 16 + 14] = positions[i] + shift(centres?.[i] ?? positions[i]);
+      }
+      matrices.needsUpdate = true;
+    });
+  }
   const DEFAULT_VEHICLE = {id:'blue-racer', style:'racer', body:0x1477d4, trim:0x122840, glass:0x60c9e6};
 
   function makeAsphaltTexture() {
@@ -71,6 +147,7 @@
         lightCore: new THREE.MeshBasicMaterial({color: 0xffb8a5})
       };
       this.setupEnvironment();
+      this.createSpeedEffects();
       this.setStage(1);
       this.applyVehiclePalette(this.vehicle);
       this.createCar(this.vehicle);
@@ -134,6 +211,7 @@
         tops.setColorAt(i, tint.multiplyScalar(1.22));
       }
       section.scenery.add(trunks, leaves, tops);
+      for (const mesh of [trunks, leaves, tops]) stream(section, mesh, -22, 10);
     }
 
     createSky() {
@@ -254,7 +332,7 @@
         group.add(mesh);
         return mesh;
       };
-      const boxInstances = (items, mat) => {
+      const boxInstances = (items, mat, front, spacing) => {
         if (!items.length) return;
         const batch = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, items.length);
         const pose = new THREE.Object3D();
@@ -266,6 +344,7 @@
           batch.setMatrixAt(i, pose.matrix);
         }
         group.add(batch);
+        if (front != null) stream(section, batch, front, spacing, items.map(item => item[7]));
       };
       const addBoxTo = (parent, width, height, depth, x, y, z, mat) => {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
@@ -295,8 +374,8 @@
           reflectors.push([x - side * .025, .59, z - .106, .12, .15, .045]);
         }
       }
-      boxInstances(postBases, material(this.stage === 3 ? 0x546e87 : 0xc9d8d0));
-      boxInstances(reflectors, basic(this.stage === 3 ? 0x8edcff : 0xffc879));
+      boxInstances(postBases, material(this.stage === 3 ? 0x546e87 : 0xc9d8d0), -19, 6.6);
+      boxInstances(reflectors, basic(this.stage === 3 ? 0x8edcff : 0xffc879), -19.106, 6.6);
 
       if (this.stage === 1) {
         const mountain = material(0x5d8e9a);
@@ -305,8 +384,8 @@
         addMountain(129, 20, 78, 38, 46, mountain);
         addMountain(-162, 12, 67, 40, 33, mountain);
         addMountain(169, 14, 72, 39, 37, mountain);
-        addMountain(-123, 35, 74, 9, 11, snow);
-        addMountain(129, 42, 75, 10, 12, snow);
+        addMountain(-123, 32.5, 78, 9, 10, snow);
+        addMountain(129, 37.5, 78, 10, 12, snow);
         const rocks = [], meadow = [];
         for (let i = 0; i < 140; i++) {
           const side = i % 2 ? 1 : -1;
@@ -315,8 +394,8 @@
           if (i % 9 === 0) rocks.push([x, .21, z, 1.1 + i % 5 * .26, .4, .8, i * .38]);
           else meadow.push([x, -.01, z, 1.7 + i % 7 * .6, .038, 1.5 + i % 3, i * .3]);
         }
-        boxInstances(meadow, material(0x617e42));
-        boxInstances(rocks, material(0x758c78));
+        boxInstances(meadow, material(0x617e42), -22, 1);
+        boxInstances(rocks, material(0x758c78), -22, 1);
         return;
       }
 
@@ -336,25 +415,26 @@
           const width = 9 + (depth % 2) * 5;
           const height = 10 + (i * 7) % 24;
           const building = buildingMats[i % buildingMats.length];
-          addBox(width, height, 11, x, height / 2, z, building);
-          addBox(width * .59, 1.8, 6.7, x, height + .9, z, pole);
+          stream(section, addBox(width, height, 11, x, height / 2, z, building), -34, 20);
+          stream(section, addBox(width * .59, 1.8, 6.7, x, height + .9, z, pole), -34, 20);
           for (let row = 0; row < Math.floor((height - 1.8) / 2.6); row++) {
             const y = 1.8 + row * 2.6;
             for (let column = -1; column <= 1; column++) {
               const batch = (i + row * 3 + column * 7) % 5 === 0 ? litWindows : glassWindows;
-              batch.push([x + column * width * .28, y, z - 5.52, 1.3, 1.01, .06]);
-              batch.push([x - side * (width / 2 + .02), y, z + column * 3.2, .06, 1.01, 1.5]);
+              batch.push([x + column * width * .28, y, z - 5.52, 1.3, 1.01, .06, 0, z]);
+              batch.push([x - side * (width / 2 + .02), y, z + column * 3.2, .06, 1.01, 1.5, 0, z]);
             }
           }
         }
-        boxInstances(glassWindows, basic(0x3e536e));
-        boxInstances(litWindows, basic(0xffcf9c));
+        boxInstances(glassWindows, basic(0x3e536e), -34, 20);
+        boxInstances(litWindows, basic(0xffcf9c), -34, 20);
         // 街灯は分岐前の直線区間だけに置き、曲がった先の走行ラインには入れない。
         for (let z = entryZ + 6; z < -23; z += 22) {
           for (const x of [-9.2, 9.2]) {
             const fixture = new THREE.Group();
             fixture.position.set(x, 0, z);
             group.add(fixture);
+            stream(section, fixture, -23, 22);
             addCylinder(.11, 6.2, 0, 3.1, 0, pole, 7, fixture);
             const arm = addBoxTo(fixture, 1.4, .12, .12, x < 0 ? .55 : -.55, 6.05, 0, pole);
             arm.rotation.z = x < 0 ? -.08 : .08;
@@ -381,11 +461,11 @@
       addBox(.38, .88, railLength, 6.2, .42, entryZ + railLength / 2, rail);
       const railLights = [];
       for (let z = entryZ + 4; z <= -24; z += 14) {
-        addBox(.38, 1.12, .38, -6.2, .57, z, concrete);
-        addBox(.38, 1.12, .38, 6.2, .57, z, concrete);
+        stream(section, addBox(.38, 1.12, .38, -6.2, .57, z, concrete), -24, 14);
+        stream(section, addBox(.38, 1.12, .38, 6.2, .57, z, concrete), -24, 14);
         railLights.push([-6.2, .98, z - .21, .28, .13, .045], [6.2, .98, z - .21, .28, .13, .045]);
       }
-      boxInstances(railLights, basic(0xabdeff));
+      boxInstances(railLights, basic(0xabdeff), -24.21, 14);
       for (let z = entryZ + 8; z <= 24; z += 42) {
         addCylinder(.62, 20, -5.8, -11, z, concreteDark, 10);
         addCylinder(.62, 20, 5.8, -11, z, concreteDark, 10);
@@ -403,8 +483,8 @@
           }
         }
       }
-      boxInstances(nightBlocks, nightBuilding);
-      boxInstances(nightWindows, cityLight);
+      boxInstances(nightBlocks, nightBuilding, -22, 1);
+      boxInstances(nightWindows, cityLight, -26.52, 1);
       addMountain(-141, -1, 73, 45, 35, mountain);
       addMountain(147, -1, 68, 50, 42, mountain);
       return concreteDark;
@@ -446,8 +526,11 @@
     createCar(vehicle = this.vehicle || DEFAULT_VEHICLE) {
       const car = new THREE.Group();
       car.userData.materials = [];
+      const axle = new THREE.Group();
+      car.add(axle);
+      this.axle = axle;
       const chassis = new THREE.Group();
-      car.add(chassis);
+      axle.add(chassis);
       this.car = car;
       this.chassis = chassis;
       this.wheels = [];
@@ -480,7 +563,8 @@
           bar.rotation.x = spoke * Math.PI / 3;
         }
         pivot.add(wheel);
-        chassis.add(pivot);
+        // The sprung body rolls independently of the tyre contact patches.
+        (vehicle.style === 'bike' ? chassis : axle).add(pivot);
         this.wheels.push(wheel);
         if (front) this.frontPivots.push(pivot);
       };
@@ -578,11 +662,31 @@
         }
       }
       this.exhausts = [];
-      const flameMaterial = new THREE.MeshBasicMaterial({color: 0x78eaff, transparent: true, opacity: .85, depthWrite: false});
+      const flameMaterial = new THREE.ShaderMaterial({
+        uniforms:{pulse:{value:0}},
+        transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+        vertexShader:`
+          varying vec2 jet;
+          void main() {
+            jet = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader:`
+          uniform float pulse;
+          varying vec2 jet;
+          void main() {
+            float t = jet.y;
+            float x = abs(jet.x - .5 + .018 * t * sin(t * 27.0 - pulse));
+            float w = .06 + .11 * t + .014 * sin(t * 35.0 - pulse * .65);
+            float core = exp(-x*x/(w*w)) * (1.0 - smoothstep(.05,.84,t));
+            float aura = exp(-x * 8.0) * (1.0 - smoothstep(.08,1.0,t));
+            gl_FragColor = vec4(vec3(.07,.62,1.0)*aura + vec3(.83,.94,1.0)*core, 1.0);
+          }`
+      });
       car.userData.materials.push(flameMaterial);
       const exhaustPositions = vehicle.style === 'bike' ? [0] : [-.45, .45];
       for (const x of exhaustPositions) {
-        const flame = new THREE.Mesh(new THREE.ConeGeometry(.2, 1.4, 9), flameMaterial);
+        const flame = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1), flameMaterial);
         flame.rotation.x = -Math.PI / 2;
         flame.userData.nozzle = vehicle.style === 'bike' ? -1.72 : -2.24;
         flame.position.set(x, vehicle.style === 'truck' ? .54 : .48, flame.userData.nozzle);
@@ -590,6 +694,13 @@
         chassis.add(flame);
         this.exhausts.push(flame);
       }
+      this.jetGlow = new THREE.Mesh(new THREE.PlaneGeometry(4, 4),
+        new THREE.MeshBasicMaterial({map:this.halo, color:0x27aaff, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending}));
+      this.jetGlow.rotation.x = -Math.PI / 2;
+      this.jetGlow.position.set(0, .056, -2.45);
+      this.jetGlow.visible = false;
+      car.userData.materials.push(this.jetGlow.material);
+      axle.add(this.jetGlow);
       const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({color: 0x0e2024, transparent: true, opacity: .27, depthWrite: false}));
       car.userData.materials.push(shadow.material);
       shadow.rotation.x = -Math.PI / 2;
@@ -597,6 +708,149 @@
       shadow.position.y = .018;
       car.add(shadow);
       this.scene.add(car);
+    }
+
+    createSpeedEffects() {
+      // A shared soft falloff for the light under the exhaust and tyre mist.
+      const pixels = new Uint8Array(64 * 64 * 4);
+      for (let i = 0; i < 64 * 64; i++) {
+        const r = Math.hypot(i % 64 - 31.5, Math.floor(i / 64) - 31.5) / 32;
+        pixels.set([255, 255, 255, 255 * (1 - smooth(r)) ** 2], i * 4);
+      }
+      this.halo = new THREE.DataTexture(pixels, 64, 64);
+      this.halo.magFilter = THREE.LinearFilter;
+      this.halo.needsUpdate = true;
+      this.spray = Array.from({length:12}, () => {
+        const puff = new THREE.Sprite(new THREE.SpriteMaterial({map:this.halo, depthWrite:false}));
+        puff.visible = false;
+        this.scene.add(puff);
+        return puff;
+      });
+      this.tracks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({color:0x0a1322, transparent:true, opacity:.38, depthWrite:false}), 48);
+      this.tracks.frustumCulled = false;
+      this.trackPose = new THREE.Object3D();
+      this.scene.add(this.tracks);
+
+      // Small tapered glints at the screen edges. Their phase follows distance
+      // travelled, so they also stop on pause. Keep the vanishing point clear.
+      const points = [];
+      for (let i = 0; i < 32; i++) {
+        for (const [x,y] of [[0,-1],[1,0],[0,1]]) points.push(x, y, i);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      this.streaks = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+        depthTest:false, depthWrite:false, transparent:true, side:THREE.DoubleSide, blending:THREE.AdditiveBlending,
+        uniforms:{distanceNow:{value:0}, strength:{value:0}},
+        vertexShader:`
+          uniform float distanceNow, strength;
+          varying float alpha;
+          void main() {
+            float seed = position.z;
+            float side = mod(seed,2.0)*2.0-1.0;
+            float slope = fract(seed*.618034)*1.8-1.18;
+            float t = fract(seed*.3812 + distanceNow * (.05 + .023 * fract(seed*.117)));
+            float x = .48 + t*t*.95 - position.x*(.1 + .27 * strength);
+            gl_Position = vec4(side*x, .21 + x*slope + position.y*.006, 0.0, 1.0);
+            alpha = strength * (1.0-position.x) * smoothstep(.38,.86,t);
+          }`,
+        fragmentShader:`
+          varying float alpha;
+          void main() { gl_FragColor = vec4(.55,.88,1.,alpha*.68); }`
+      }));
+      this.streaks.frustumCulled = false;
+      this.streaks.renderOrder = 10;
+      this.scene.add(this.streaks);
+
+      // Road paint on the selected path, visible only after a correct answer.
+      const arrow = new THREE.Shape();
+      arrow.moveTo(-1.95, -.92);
+      arrow.lineTo(0, .28);
+      arrow.lineTo(1.95, -.92);
+      arrow.lineTo(1.95, -.18);
+      arrow.lineTo(0, 1.02);
+      arrow.lineTo(-1.95, -.18);
+      arrow.closePath();
+      const shape = new THREE.ShapeGeometry(arrow);
+      this.arrows = [0, 1, 2].map(() => {
+        const mesh = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({
+          color:0x61efff, side:THREE.DoubleSide, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending
+        }));
+        this.scene.add(mesh);
+        return mesh;
+      });
+    }
+
+    placeArrows() {
+      for (const [i, arrow] of this.arrows.entries()) {
+        const distance = this.route.boostAt - (2 - i) * 3.5;
+        const point = G.pointAtDistance(this.route, distance);
+        const ahead = G.pointAtDistance(this.route, distance + 1);
+        arrow.position.set(this.section.x + point.x, .055, this.section.z + point.z);
+        arrow.rotation.set(Math.PI / 2, Math.atan2(ahead.x - point.x, ahead.z - point.z), 0, 'YXZ');
+        arrow.userData.distance = distance;
+        arrow.visible = this.turnCorrect;
+      }
+    }
+
+    updateEffects(dt, time, reduced) {
+      for (const [i, arrow] of this.arrows.entries()) {
+        if (!arrow.visible) continue;
+        const ahead = arrow.userData.distance - this.routeDistance;
+        arrow.visible = this.phase === 'turn' && ahead > -1;
+        const wave = reduced ? .8 : .7 + .27 * Math.cos(this.routeDistance * .34 - i * 1.4);
+        arrow.material.opacity = wave * smooth((ahead + 1) / 3);
+      }
+      const jet = this.boost * (reduced ? .4 : 1);
+      for (const flame of this.exhausts) {
+        flame.visible = jet > .01;
+        const length = jet * (2.85 + Math.sin(time * 37) * .22);
+        flame.material.uniforms.pulse.value = time * 31;
+        flame.scale.y = length;
+        flame.position.z = flame.userData.nozzle - length * .5;
+      }
+      this.jetGlow.visible = jet > .01;
+      this.jetGlow.material.opacity = jet * .78;
+      const glints = this.streaks.material.uniforms;
+      glints.strength.value = Math.max(jet, .35 * smooth((this.travelSpeed * 3.6 - 95) / 100));
+      glints.distanceNow.value = this.odometer;
+      this.streaks.visible = !reduced && !this.debugTopDown && glints.strength.value > .01;
+
+      for (const puff of this.spray) {
+        if (!puff.visible) continue;
+        puff.position.y += .85 * dt;
+        puff.scale.addScalar(3 * dt);
+        puff.material.opacity -= dt * 1.25;
+        if (puff.material.opacity <= 0) puff.visible = false;
+      }
+      // Stamp short ribbons in world space only while the rear steps out.
+      if (reduced || Math.abs(this.slip) < .046) {
+        this.lastTrack = this.odometer;
+        return;
+      }
+      if (this.odometer - this.lastTrack < .55) return;
+      const pose = this.trackPose;
+      const length = Math.min(3.8, this.odometer - this.lastTrack + .08);
+      this.lastTrack = this.odometer;
+      for (const side of [-1,1]) {
+        pose.position.copy(this.car.position);
+        pose.rotation.set(-Math.PI / 2, this.car.rotation.y + this.slip, 0, 'YXZ');
+        pose.translateX(side * 1.16);
+        pose.translateY(1.36 + length * .5);
+        pose.position.y = .046;
+        pose.scale.set(.29, length, 1);
+        pose.updateMatrix();
+        const i = this.trackCount++;
+        this.tracks.setMatrixAt(i % 48, pose.matrix);
+        const puff = this.spray[i % this.spray.length];
+        puff.position.copy(pose.position);
+        puff.scale.setScalar(.9);
+        puff.material.opacity = Math.min(.36, Math.abs(this.slip) * 2.4);
+        puff.visible = true;
+      }
+      this.tracks.count = Math.min(this.trackCount, 48);
+      this.tracks.instanceMatrix.needsUpdate = true;
     }
 
     resize() {
@@ -648,7 +902,7 @@
       const scenery = new THREE.Group();
       group.add(scenery);
       group.position.set(x, 0, z);
-      const section = {road, group, scenery, materials:[], x, z};
+      const section = {road, group, scenery, materials:[], streams:[], x, z};
       const deckMaterial = this.createStageScenery(section);
       const shape = new THREE.Shape();
       shape.moveTo(outline[0].x, outline[0].z);
@@ -679,7 +933,12 @@
       if (edge.length > 1) edgePaths.push(edge);
       this.addStrips(group, edgePaths, .13, this.materials.edge);
       const markings = [];
-      for (let z = entryZ + 2; z < -15; z += 7) markings.push([{x:0, z}, {x:0, z:z + 3.4}]);
+      const dashes = new THREE.InstancedMesh(new THREE.PlaneGeometry(.14, 3.4), this.materials.marking,
+        Math.ceil((-17 - entryZ) / 7));
+      const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+      for (let i = 0; i < dashes.count; i++) dashes.setMatrixAt(i, matrix.setPosition(0, .035, entryZ + 3.7 + i * 7));
+      group.add(dashes);
+      stream(section, dashes, -13.3, 7, null, dashes.count);
       for (let index = 0; index < count; index++) {
         const route = G.sampleLinkedRoute(road, index, -10);
         for (let distance = route.length - 5.4; distance >= 17; distance -= 7) {
@@ -700,151 +959,229 @@
       this.nextSection = null;
       this.section = this.createSection(count, -160);
       this.speedLevel = 0;
-      this.car.position.set(0, 0, APPROACH_START);
+      this.car.position.set(0, 0, -approachDistance(0));
       this.car.rotation.set(0, 0, 0);
       this.chassis.rotation.set(0, 0, 0);
+      this.chassis.position.y = 0;
+      this.axle.rotation.y = 0;
+      this.jetGlow.visible = this.streaks.visible = false;
+      for (const arrow of this.arrows) arrow.visible = false;
+      this.lastTrack = this.trackCount = this.tracks.count = 0;
+      for (const puff of this.spray) puff.visible = false;
       for (const pivot of this.frontPivots) pivot.rotation.y = 0;
       for (const flame of this.exhausts) flame.visible = false;
+      this.setPace(parked ? 0 : cruise(0));
+      this.boost = 0;
+      this.roll = {value:0, velocity:0};
+      this.pitch = {value:0, velocity:0};
+      this.steer = this.acceleration = this.slip = this.odometer = 0;
+      this.materials.road.map.offset.y = 0;
+      this.phase = 'parked';
       this.beginApproach(approachSeconds);
       if (parked) {
         this.phase = 'parked';
         this.pausedAt = this.phaseStartedAt;
       }
-      this.travelSpeed = parked ? 0 : speedForLevel(0);
-      this.boost = 0;
       this.forward.set(0, 0, 1);
       this.camera.fov = BASE_FOV;
       this.camera.updateProjectionMatrix();
       this.camera.up.set(0, 1, 0);
-      this.camera.position.set(0, this.stage === 3 ? 7.2 : 5.8, APPROACH_START - 11.5);
-      this.lookTarget.set(0, 1.25, APPROACH_START + 14);
+      this.camera.position.set(0, this.stage === 3 ? 4.15 : 3.7, this.car.position.z - 8.8);
+      this.lookTarget.set(0, .7, this.car.position.z + 11);
       this.camera.lookAt(this.lookTarget);
       this.lastCarPosition = this.car.position.clone();
       this.render();
     }
 
+    setPace(pace) {
+      this.pace = pace;
+      this.travelSpeed = speedForLevel(0) * (pace / cruise(0)) ** 2;
+    }
+
     beginApproach(seconds) {
+      const fromLink = this.phase === 'link';
       this.phase = 'approach';
-      this.phaseStartedAt = performance.now();
+      this.phaseStartedAt = fromLink ? this.lastMotionTime : performance.now();
       this.pausedAt = null;
       this.approachStartZ = this.car.position.z;
-      this.approachEndZ = this.section.z + APPROACH_LIMIT;
-      this.approachPace = (this.approachEndZ - this.approachStartZ) / seconds;
+      this.approachStartPace = this.pace;
+      this.approachSeconds = seconds;
+      this.forkStart = this.section.z;
+      this.textureStart = this.materials.road.map.offset.y;
+      this.extension = 0;
     }
 
     updateApproach(now) {
       const elapsed = Math.max(0, (now - this.phaseStartedAt) / 1000);
-      this.car.position.z = Math.min(this.approachEndZ, this.approachStartZ + elapsed * this.approachPace);
+      const pace = cruise(this.speedLevel);
+      const current = motion(this.approachStartPace, pace, LAUNCH_TIME, elapsed);
+      this.setPace(current.pace);
+      this.car.position.z = this.approachStartZ + current.distance;
+
+      // Feed in straight track behind a slowly approaching fork. Lock it to
+      // the ground for the final run-in, or immediately on an early answer.
+      // The preceding section must be entirely behind the camera before
+      // recycling starts. Do not let a gap open at the shared cross-section.
+      const initialGap = this.forkStart - this.approachStartZ;
+      const rollout = Math.max(0, 32 + this.section.road.entryZ + initialGap);
+      const start = initialGap - rollout;
+      const lockDistance = 55;
+      const lockTime = this.approachSeconds - (lockDistance - 16) / pace;
+      const t = clamp((elapsed - rollout / pace) / (lockTime - rollout / pace), 0, 1);
+      const gap = start + (lockDistance - start) * t;
+      const shift = Math.max(0, current.distance - initialGap + Math.max(14, gap - pace * Math.max(0, elapsed - lockTime)));
+      if (Math.abs(this.extension - shift) < 1e-6) return;
+      this.extension = shift;
+      const section = this.section;
+      section.z = section.group.position.z = this.forkStart + shift;
+      for (const move of section.streams) move(shift);
+      this.materials.road.map.offset.y = (this.textureStart + shift * .12) % 1;
     }
 
     startTurn(index, correct, next = {}) {
+      if (this.phase !== 'approach') return this.turnDuration;
       this.setPaused(false);
       const now = performance.now();
-      if (this.phase === 'approach') this.updateApproach(now);
+      this.updateApproach(now);
       const {road, x, z} = this.section;
       this.route = G.sampleLinkedRoute(road, index, this.car.position.z - z);
-      this.turnDuration = clamp(this.route.length / 69, 3.8, 6.4);
+      this.nextSpeedLevel = next.speedLevel ?? Math.max(0, this.speedLevel + (correct ? 1 : -1));
+      const target = cruise(this.nextSpeedLevel);
+      this.plan = turnPlan(this.route, this.pace, target, correct);
+      this.turnDuration = this.plan.duration;
       this.phaseStartedAt = now;
       this.turnCorrect = correct;
-      this.nextSpeedLevel = next.speedLevel ?? this.speedLevel;
+      this.placeArrows();
       this.phase = 'turn';
-      const entryZ = APPROACH_LIMIT - paceForLevel(this.nextSpeedLevel) * (next.approachSeconds ?? 10);
+      // Leave room to keep driving while the answer explanation is visible.
+      const reserve = Math.max(36, ((next.feedbackSeconds ?? 4) + .45 - this.turnDuration) * target + 24);
+      const entryZ = -approachDistance(this.nextSpeedLevel) - reserve;
       const exit = this.route.points.at(-1);
       this.nextSection = this.createSection(next.count ?? 2, entryZ, x + exit.x, z + exit.z - entryZ);
       return this.turnDuration;
     }
 
     get canAdvance() {
-      return this.phase === 'link';
+      return this.phase === 'link' && this.pausedAt === null;
     }
 
     updateTurn(now) {
-      const t = clamp((now - this.phaseStartedAt) / 1000 / this.turnDuration, 0, 1);
-      const length = this.route.length;
-      const start = Math.max(0, this.approachPace) * this.turnDuration;
-      const end = paceForLevel(this.nextSpeedLevel) * this.turnDuration;
-      // Blend distance with matching entry and exit velocities. The car keeps
-      // rolling along the next piece of pavement when the question changes.
-      const distance = length * t * t * (3 - 2 * t) + start * t * (1 - t) ** 2 - end * t * t * (1 - t);
+      const seconds = (now - this.phaseStartedAt) / 1000;
+      const {pace, distance} = this.plan.sample(seconds);
+      this.setPace(pace);
+      this.routeDistance = distance;
       const point = G.pointAtDistance(this.route, distance);
-      const a = G.pointAtDistance(this.route, distance - .35);
-      const b = G.pointAtDistance(this.route, distance + .35);
-      this.car.position.set(this.section.x + point.x, 0, this.section.z + point.z);
+      const a = G.pointAtDistance(this.route, distance - 2);
+      const b = G.pointAtDistance(this.route, distance + 2);
+      this.car.position.set(this.section.x + point.x, 0, this.section.z + point.z + Math.max(0, distance - this.route.length));
       this.car.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       this.forward.set(Math.sin(this.car.rotation.y), 0, Math.cos(this.car.rotation.y));
-      const boosted = this.turnCorrect && distance >= this.route.boostAt;
-      if (!this.turnCorrect || boosted) this.speedLevel = this.nextSpeedLevel;
-      if (t >= 1) {
+      const boostTime = (seconds - this.plan.apexTime) / this.plan.exitTime;
+      this.boost = this.turnCorrect ? smooth(boostTime * 5) * smooth((1 - boostTime) * 2.5) : 0;
+      if (seconds >= this.turnDuration) {
         this.section = this.nextSection;
         this.nextSection = null;
+        this.speedLevel = this.nextSpeedLevel;
         this.phase = 'link';
         this.phaseStartedAt += this.turnDuration * 1000;
       }
-      return boosted;
     }
 
     setPaused(paused) {
       const now = performance.now();
       if (paused && this.pausedAt === null) this.pausedAt = now;
       if (!paused && this.pausedAt !== null) {
-        this.phaseStartedAt += now - this.pausedAt;
+        const stopped = now - this.pausedAt;
+        this.phaseStartedAt += stopped;
+        if (this.phase === 'link') this.lastMotionTime += stopped;
         this.pausedAt = null;
       }
+    }
+
+    updateBody(dt, distance, previousHeading, previousPace, reduced) {
+      const bike = this.vehicle.style === 'bike';
+      const truck = this.vehicle.style === 'truck';
+      const corner = clamp((this.car.rotation.y - previousHeading) / Math.max(.001, dt), -1.65, 1.65);
+      this.steer += (corner - this.steer) * damp(11, dt);
+      const thrust = clamp((this.pace - previousPace) / Math.max(.001, dt) / 14, -1, 1);
+      this.acceleration += (thrust - this.acceleration) * damp(10, dt);
+      const load = this.steer * (.6 + .4 * this.pace / 80);
+      const weight = reduced ? .35 : 1;
+      spring(this.roll, load * (bike ? -.32 : truck ? .078 : .055) * weight, dt);
+      spring(this.pitch, -this.acceleration * (bike ? .025 : .042) * weight, dt);
+      this.slip += ((bike ? 0 : load * .105 * weight) - this.slip) * damp(7.5, dt);
+      this.axle.rotation.y = this.slip;
+      this.chassis.rotation.set(this.pitch.value, 0, this.roll.value);
+      this.chassis.position.y = -.044 * Math.abs(this.acceleration) * weight;
+      for (const pivot of this.frontPivots) pivot.rotation.y = this.steer * .16 - this.slip * .65;
+      for (const wheel of this.wheels) wheel.rotation.x += distance / wheel.userData.radius;
+      this.odometer += distance;
+    }
+
+    followCar(dt, reduced) {
+      const speed = clamp(this.pace / cruise(10), 0, 1);
+      const action = reduced ? 0 : 1;
+      const kick = this.boost * action;
+      const fork = this.phase === 'approach' ? 1 - smooth((this.section.z - this.car.position.z - 20) / 65) : 0;
+      let lift = fork;
+      let lookX = this.forward.x, lookZ = this.forward.z;
+      if (this.phase === 'turn') {
+        const ahead = G.pointAtDistance(this.route, this.routeDistance + 13 + speed * 6);
+        const dx = ahead.x + this.section.x - this.car.position.x;
+        const dz = ahead.z + this.section.z - this.car.position.z;
+        const length = Math.hypot(dx, dz) || 1;
+        lookX += (dx / length - lookX) * .58;
+        lookZ += (dz / length - lookZ) * .58;
+        lift = 1 - smooth((this.car.position.z - this.section.z - 5) / 36);
+        lift *= 1 - smooth((this.section.z - this.car.position.z - 20) / 65);
+      }
+      const tracking = (this.stage === 3 ? .45 : 0) + lift * (this.section.road.count > 2 ? 1.25 : .92);
+      const shake = Math.sin(this.odometer * .53) + .55 * Math.sin(this.odometer * .91);
+      const lag = this.acceleration * action;
+      const gap = 8.8 + tracking * .56 + .44 * lag + kick * .42;
+      const desired = this.followPosition.copy(this.car.position).addScaledVector(this.forward, -gap);
+      desired.y = 3.7 + tracking - action * (.72 * speed + .25 * kick - shake * .019 * speed * speed);
+      this.camera.position.add(this.carMovement).lerp(desired, damp(8.2, dt));
+      const ahead = 11 + 2 * speed;
+      const target = this.followTarget.set(this.car.position.x + lookX * ahead, .7 - tracking * .56, this.car.position.z + lookZ * ahead);
+      this.lookTarget.add(this.carMovement).lerp(target, damp(10, dt));
+      this.camera.up.set(action * this.steer * .035, 1, 0).normalize();
+      const lens = BASE_FOV + action * (speed * speed * 9 + kick * 8 + lag * 2);
+      this.camera.fov += (lens - this.camera.fov) * damp(6.5, dt);
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.lookTarget);
     }
 
     update(dt, time) {
       this.resize();
       if (this.pausedAt !== null) return;
-      const reducedMotion = this.reducedMotion?.matches;
+      const reduced = this.reducedMotion?.matches;
       const previousHeading = this.car.rotation.y;
+      const previousPace = this.pace;
       const now = performance.now();
-      let boosting = false;
+      this.lastMotionTime = now;
       if (this.phase === 'approach') {
         this.updateApproach(now);
       } else if (this.phase === 'turn') {
-        boosting = this.updateTurn(now);
+        this.updateTurn(now);
       } else if (this.phase === 'link') {
-        const elapsed = clamp((now - this.phaseStartedAt) / 1000, 0, .6);
-        this.car.position.z = this.section.z + this.section.road.entryZ + elapsed * paceForLevel(this.speedLevel);
+        const elapsed = Math.max(0, (now - this.phaseStartedAt) / 1000);
+        this.car.position.z = this.section.z + this.section.road.entryZ + elapsed * this.pace;
       }
 
-      this.travelSpeed += (speedForLevel(this.speedLevel) - this.travelSpeed) * damp(3.2, dt);
-      this.boost += ((boosting ? 1 : 0) - this.boost) * damp(boosting ? 9 : 4, dt);
-      const steering = clamp((this.car.rotation.y - previousHeading) / Math.max(dt, .001), -1, 1);
-      this.chassis.rotation.z += (-steering * (this.vehicle.style === 'bike' ? .33 : .17) - this.chassis.rotation.z) * damp(6, dt);
-      for (const pivot of this.frontPivots) pivot.rotation.y += (clamp(steering, -.42, .42) - pivot.rotation.y) * damp(8, dt);
       this.carMovement.subVectors(this.car.position, this.lastCarPosition);
       this.lastCarPosition.copy(this.car.position);
-      const distanceTravelled = this.carMovement.length();
-      for (const wheel of this.wheels) wheel.rotation.x += distanceTravelled / wheel.userData.radius;
-      for (const flame of this.exhausts) {
-        flame.visible = this.boost > .05;
-        const length = .45 + this.boost * (1.15 + Math.sin(time * 37) * .13);
-        flame.scale.y = length;
-        flame.position.z = flame.userData.nozzle - length * .7;
-      }
+      this.updateBody(dt, this.carMovement.length(), previousHeading, previousPace, reduced);
+      this.updateEffects(dt, time, reduced);
 
       if (!this.debugTopDown) {
-        const intensity = clamp(this.travelSpeed / 49, 0, 1);
-        const cameraEffect = reducedMotion ? 0 : intensity;
-        const wantedFov = BASE_FOV + cameraEffect * 7 + (reducedMotion ? 0 : this.boost * 5);
-        this.camera.fov += (wantedFov - this.camera.fov) * damp(5, dt);
-        this.camera.updateProjectionMatrix();
-        this.camera.up.set(reducedMotion ? 0 : steering * .048, 1, 0);
-        const speedBob = Math.sin(time * 22) * cameraEffect * .055;
-        const desired = this.followPosition.copy(this.car.position).addScaledVector(this.forward, -11.5 - cameraEffect * 1.2);
-        desired.y = (this.stage === 3 ? 7.2 : 5.8) + speedBob - cameraEffect * .55;
-        this.camera.position.add(this.carMovement).lerp(desired, damp(7, dt));
-        const target = this.followTarget.copy(this.car.position).addScaledVector(this.forward, 14 + intensity * 4);
-        target.y = 1.25;
-        this.lookTarget.add(this.carMovement).lerp(target, damp(4.5, dt));
-        this.camera.lookAt(this.lookTarget);
+        this.followCar(dt, reduced);
       } else {
         this.camera.up.set(0, 0, 1);
         this.camera.position.set(this.car.position.x, 135, this.car.position.z);
         this.camera.lookAt(this.car.position);
       }
-      while (this.sections[0] !== this.section && this.sections[0].z + this.sections[0].road.exitZ < this.camera.position.z - 38) {
+      while (this.sections[0] !== this.section && this.sections[0].z + this.sections[0].road.exitZ < this.camera.position.z - 12) {
         this.disposeSection(this.sections.shift());
       }
       this.render();
@@ -852,6 +1189,7 @@
 
     render() {
       this.sky.position.copy(this.camera.position);
+      this.ground.position.z = this.camera.position.z;
       this.renderer.render(this.scene, this.camera);
     }
   }

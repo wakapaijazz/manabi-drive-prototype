@@ -310,18 +310,10 @@ button:focus-visible, select:focus-visible { outline: 3px solid #faf6cb; outline
 .world.is-wrong-route::before { background: radial-gradient(ellipse at 50% 80%, #ffc09e66, transparent 54%); animation: route-flash .65s ease-out; }
 @keyframes route-flash { 24% { opacity: 1; } }
 .world::after { background: linear-gradient(0deg, #080e1a50, transparent 19%); }
-.speed-streaks {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  background: conic-gradient(from 0deg at 50% 46%, transparent 0deg 55deg, #d3ecfa55 56deg, transparent 57deg 69deg, #f3fbffb0 70deg, transparent 71deg 83deg, #d3ecfa44 84deg, transparent 85deg 107deg, #e5f8ff9e 108deg, transparent 109deg 244deg, #e5f8ff99 245deg, transparent 246deg 264deg, #d3ecfa55 265deg, transparent 266deg 286deg, #f3fbffb0 287deg, transparent 288deg 302deg, #d3ecfa66 303deg, transparent 304deg);
-  mask-image: linear-gradient(90deg, #000 0, transparent 27% 73%, #000 100%);
-  transition: opacity .2s ease;
+.world.is-boosting .speedometer {
+  background: linear-gradient(120deg, #11476bcc, #06142df5);
+  box-shadow: 0 0 18px #4abfff66, inset 3px 0 #92efff;
 }
-.world.at-speed .speed-streaks { opacity: .4; }
-.world.is-boosting .speed-streaks { opacity: .85; }
 .answer-timer, .boss-badge, .world-tip, .speedometer {
   position: absolute;
   z-index: 2;
@@ -548,5 +540,4 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
-  .speed-streaks { display: none; }
 }

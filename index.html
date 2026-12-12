@@ -9,13 +9,13 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>まなびドライブ | 学習ドライブゲーム</title>
-  <link rel="stylesheet" href="style.css?v=apex">
+  <link rel="stylesheet" href="style.css?v=shift">
   <script src="vendor/three.min.js" defer></script>
   <script src="road-geometry.js?v=linked" defer></script>
-  <script src="drive-3d.js?v=linked" defer></script>
+  <script src="drive-3d.js?v=shift" defer></script>
   <script src="drive-audio.js?v=apex" defer></script>
   <script src="questions.js?v=stages5" defer></script>
-  <script src="app.js?v=linked" defer></script>
+  <script src="app.js?v=shift" defer></script>
 </head>
 <body>
   <div class="page">
@@ -120,7 +120,6 @@
 
           <div class="world" id="world" role="region" aria-label="どちらの みちが せいかいかな？">
             <canvas id="driveCanvas" class="drive-canvas" aria-hidden="true"></canvas>
-            <div class="speed-streaks" aria-hidden="true"></div>
             <div id="speedometer" class="speedometer"><span id="boostLabel" hidden>BOOST</span><div><strong id="speedValue">0</strong> <span>km/h</span></div></div>
             <div id="answerTimer" class="answer-timer" role="timer" hidden>
               <div class="timer-label"><strong id="answerTime">10</strong><span>びょう</span></div>

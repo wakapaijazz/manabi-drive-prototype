@@ -23,6 +23,7 @@ function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000);
   last = now;
   preview.update(dt, now / 1000);
+  if (preview.canAdvance) preview.setPaused(true);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -319,7 +319,9 @@
   function onGameVisibilityChanged() {
     // Changing visibility must not charge the child for time spent off-screen.
     answerLastTick = performance.now();
-    if (drive.scene && !state.locked) drive.scene.setPaused(!canAnswerNow());
+    if (drive.scene && session === 'running') {
+      drive.scene.setPaused(state.locked ? document.visibilityState === 'hidden' : !canAnswerNow());
+    }
     if (document.visibilityState === 'hidden') audio.update(0, 0, false);
   }
 
@@ -400,7 +402,7 @@
     const turnDuration = drive.scene?.startTurn(which, right, {
       speedLevel: state.speedLevel,
       count: next?.choiceCount ?? next?.choices.length ?? 2,
-      approachSeconds: answerLimitSeconds(next)
+      feedbackSeconds: FEEDBACK_MS / 1000
     });
     return Math.max(FEEDBACK_MS, (turnDuration ?? 0) * 1000 + 180);
   }
@@ -486,7 +488,6 @@
     if (drive.speed !== kmh) {
       drive.speed = kmh;
       el.speed.textContent = kmh;
-      el.world.classList.toggle('at-speed', kmh >= 112);
     }
     const boosting = boost > .22;
     if (drive.boosting !== boosting) {

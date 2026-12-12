@@ -72,17 +72,29 @@ for (const stage of [1, 2, 3]) {
   for (const count of [2, 3, 4]) {
     drive.reset(count, {parked:true});
     const {scenery, road} = drive.section;
-    scenery.updateMatrixWorld(true);
-    scenery.traverseVisible(mesh => {
-      if (mesh.isMesh) checkMesh(mesh, road.outline, stage, count);
-    });
+    for (const extension of [0, 217.31, 1450.8]) {
+      for (const move of drive.section.streams) move(extension);
+      scenery.updateMatrixWorld(true);
+      scenery.traverseVisible(mesh => {
+        if (mesh.isMesh) checkMesh(mesh, road.outline, stage, count);
+      });
+    }
   }
 }
 console.log('Above-road scenery stays clear of the 2-, 3- and 4-way road outlines in every stage.');
 
+let peakSpeed = 0;
 function frame(ms = 16) {
+  const previous = drive.car.position.clone();
+  const start = drive.pace;
   clock += ms;
   drive.update(ms / 1000, clock / 1000);
+  const actual = previous.distanceTo(drive.car.position) * 1000 / ms;
+  const expected = 30 * Math.sqrt(drive.travelSpeed * 3.6 / 28);
+  assert.ok(Math.abs(expected - drive.pace) < 1e-6, 'readout must use the velocity that moves the car');
+  assert.ok(Math.abs(actual - (expected + start) / 2) < .25, `velocity mismatch ${actual} vs ${start}..${expected}`);
+  peakSpeed = Math.max(peakSpeed, drive.travelSpeed * 3.6);
+  return actual;
 }
 
 drive.setStage(3);
@@ -94,15 +106,41 @@ for (const [nextCount, index, correct, level, seconds] of [
   [2, 2, true, 5, 20], [4, 0, true, 6, 20], [3, 1, true, 7, 20],
   [4, 1, true, 8, 20], [2, 3, true, 9, 20], [4, 1, true, 10, 20]
 ]) {
-  for (let i = 0; i < 160; i++) frame();
-  const duration = drive.startTurn(index, correct, {count:nextCount, speedLevel:level, approachSeconds:seconds});
-  let lastZ = drive.car.position.z;
-  for (let i = 0; i <= Math.ceil(duration * 1000 / 16) + 2; i++) {
+  const approach = drive.section;
+  const previousSection = drive.sections.length > 1 ? drive.sections[0] : null;
+  const wait = level % 3 === 0 ? drive.approachSeconds * 1000 : level % 2 === 0 ? 240 : 4000;
+  let gap = approach.z - drive.car.position.z;
+  for (let i = 0; i < wait; i += 16) {
     frame();
+    const remaining = approach.z - drive.car.position.z;
+    assert.ok(remaining <= gap + 1e-6 && remaining >= 13.99, 'approach always closes and never crosses the fork');
+    gap = remaining;
+    if (drive.sections.includes(previousSection)) {
+      assert.ok(Math.abs(previousSection.z + previousSection.road.exitZ - approach.z - approach.road.entryZ) < 1e-6, 'visible seams stay joined');
+    }
+  }
+  if (wait >= 10000) assert.ok(Math.abs(gap - 16) < 1.4, 'fork arrives at the answer deadline');
+  const duration = drive.startTurn(index, correct, {count:nextCount, speedLevel:level});
+  let lastZ = drive.car.position.z;
+  let boosted = false;
+  let lastReadout = drive.travelSpeed;
+  let lastActual = 0;
+  assert.ok(duration < 9, 'answer time must not be added to travel time');
+  for (let i = 0; i <= Math.ceil(Math.max(duration + .18, 4) * 1000 / 16); i++) {
+    const actual = frame();
+    if (drive.boost > .22) {
+      assert.ok(correct && drive.routeDistance >= drive.route.boostAt);
+      assert.ok(drive.travelSpeed >= lastReadout && actual >= lastActual - .025, 'BOOST must accelerate on the road as well as on the dial');
+      boosted = true;
+    }
+    if (!correct) assert.ok(drive.travelSpeed <= lastReadout + .0001, 'wrong turns never accelerate');
+    lastReadout = drive.travelSpeed;
+    lastActual = actual;
     assert.ok(drive.car.position.z >= lastZ - 1e-6, 'car never jumps back along the circuit');
     assert.ok(drive.car.position.z - lastZ < 4, 'motion remains continuous frame to frame');
     lastZ = drive.car.position.z;
   }
+  assert.equal(boosted, correct);
   assert.ok(drive.canAdvance);
   assert.equal(drive.section.road.count, nextCount);
   assert.ok(correct ? drive.travelSpeed > previousSpeed : drive.travelSpeed < previousSpeed);
@@ -115,7 +153,41 @@ for (const [nextCount, index, correct, level, seconds] of [
   assert.ok(car.equals(drive.car.position) && camera.equals(drive.camera.position));
   assert.equal(drive.travelSpeed, previousSpeed, 'the next question inherits the exact current speed');
   frame();
-  assert.ok(car.distanceTo(drive.car.position) < .6 && camera.distanceTo(drive.camera.position) < .7);
+  assert.ok(Math.abs(car.distanceTo(drive.car.position) - drive.pace * .016) < 1e-6);
+  assert.ok(Math.abs(camera.distanceTo(drive.camera.position) - drive.pace * .016) < .08, 'camera follows without jumping at a question change');
   assert.ok(drive.sections.length <= 2, 'old road sections are released during the drive');
 }
+assert.ok(Math.abs(peakSpeed - 208) < 1e-6);
 console.log('Across consecutive questions, the car and camera keep moving and cruise speed carries over.');
+
+// Regression: answering four seconds into question one used to produce a
+// tenfold spike for both answers, then deceleration during the boost.
+for (const correct of [true, false]) {
+  drive.reset(2, {parked:true});
+  assert.ok(!drive.arrows.some(arrow => arrow.visible));
+  drive.beginApproach(10);
+  for (let i = 0; i < 250; i++) frame();
+  const cruise = drive.pace;
+  const duration = drive.startTurn(correct ? 0 : 1, correct);
+  assert.equal(drive.arrows.every(arrow => arrow.visible), correct);
+  let max = 0;
+  let fired = false;
+  for (let i = 0; i < duration * 1000; i += 16) {
+    const actual = frame();
+    max = Math.max(max, actual);
+    if (!fired && drive.boost > .22) {
+      fired = true;
+      drive.setPaused(true);
+      const frozen = drive.car.position.clone();
+      clock += 6500;
+      drive.update(.1, clock / 1000);
+      assert.ok(drive.car.position.equals(frozen));
+      drive.setPaused(false);
+    }
+    if (!fired) assert.ok(actual <= cruise + .16, 'no early acceleration on the run-in');
+  }
+  assert.equal(fired, correct);
+  assert.ok(Math.abs(max / cruise - (correct ? Math.sqrt(46 / 28) : 1)) < .001);
+  assert.ok(!drive.arrows.some(arrow => arrow.visible));
+}
+console.log('Early answers, boost timing, pause and resume passed.');

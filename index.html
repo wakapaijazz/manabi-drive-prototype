@@ -4,19 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b101a">
-  <meta name="description" content="左右の道をえらんで、算数・漢字・英語・中学英語を楽しく学ぶドライブゲーム。">
+  <meta name="description" content="進む道を選んで、算数・漢字・英語・中学英語・高校英語を楽しく学ぶドライブゲーム。">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>まなびドライブ | 学習ドライブゲーム</title>
-  <link rel="stylesheet" href="style.css?v=shift">
+  <link rel="stylesheet" href="style.css?v=gt">
   <script src="vendor/three.min.js" defer></script>
   <script src="road-geometry.js?v=linked" defer></script>
-  <script src="drive-3d.js?v=shift" defer></script>
+  <script src="vehicle-models.js?v=gt" defer></script>
+  <script src="drive-3d.js?v=gt" defer></script>
   <script src="audio/recordings.js?v=sampled" defer></script>
   <script src="drive-audio.js?v=sampled" defer></script>
-  <script src="questions.js?v=stages5" defer></script>
-  <script src="app.js?v=sampled" defer></script>
+  <script src="questions.js?v=gt" defer></script>
+  <script src="app.js?v=gt" defer></script>
 </head>
 <body>
   <div class="page">
@@ -45,6 +46,7 @@
             <button type="button" class="subject-tab" data-subject="kanji" aria-pressed="false"><span class="subject-icon" aria-hidden="true">字</span>かんじ</button>
             <button type="button" class="subject-tab" data-subject="english" aria-pressed="false"><span class="subject-icon" aria-hidden="true">Aa</span>えいご</button>
             <button type="button" class="subject-tab" data-subject="juniorEnglish" aria-pressed="false"><span class="subject-icon" aria-hidden="true">EN</span>中学英語</button>
+            <button type="button" class="subject-tab" data-subject="seniorEnglish" aria-pressed="false"><span class="subject-icon" aria-hidden="true">EN+</span>高校英語</button>
           </div>
 
           <div class="course-fields">
@@ -105,8 +107,8 @@
         <div class="cockpit">
           <div id="startPanel" class="question-panel start-panel">
             <div>
-              <h2>ドライブを はじめよう</h2>
-              <p>10もんの クイズに ちょうせん！</p>
+              <h2 id="startTitle">ドライブを はじめよう</h2>
+              <p id="startHint">10もんの クイズに ちょうせん！</p>
             </div>
             <button type="button" id="startButton" class="start-button">スタート</button>
           </div>
@@ -139,7 +141,7 @@
           <button type="button" id="nextButton" class="next-button">すぐ つぎへ</button>
         </div>
         <div class="game-footnote">
-          <span class="keyboard-help"><kbd>←</kbd> <kbd>→</kbd> でえらぶ ／ ボスこうさてんは <kbd>1</kbd>〜<kbd>4</kbd></span>
+          <span class="keyboard-help"><span class="two-way-help"><kbd>←</kbd> <kbd>→</kbd> でえらぶ ／ ボスこうさてんは </span><kbd>1</kbd>〜<kbd>4</kbd> で選択</span>
           <span class="touch-help">こたえを タップ、または がめんを よこに スワイプ</span>
         </div>
       </section>
@@ -155,6 +157,7 @@
       <div class="finish-stars" id="finishStars" aria-label="がんばりの ほし">⭐⭐⭐</div>
       <p id="finishSummary">よく がんばったね！</p>
       <div class="finish-stats"><span>🪙 コイン <strong id="finishCoins">0</strong></span><span>✅ せいかい <strong id="finishCorrect">0</strong> / 10</span></div>
+      <section class="english-report" id="englishReport" aria-label="高校英語の結果" hidden></section>
       <button type="button" id="playAgain" class="play-again">つぎの ドライブへ</button>
     </div>
   </div>

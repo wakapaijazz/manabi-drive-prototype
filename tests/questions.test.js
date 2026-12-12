@@ -113,3 +113,57 @@ for (let i = 0; i < 1000; i++) {
 }
 
 console.log('Clock and sentence-based kanji questions always include their answers.');
+
+// Force every item once in each direction, including nominal boss rounds.
+const senior = context.window.StudyQuestions.SENIOR_ENGLISH;
+assert.deepEqual(Object.keys(senior), ['words','idioms','collocations','dialogue','fill']);
+const ids = new Set();
+function checkSenior(q) {
+  assert.equal(q.choiceCount, 4);
+  assert.equal(q.choices.length, 4);
+  assert.equal(new Set(q.choices).size, 4);
+  assert.equal(q.choices[q.correctIndex], q.answer);
+  assert.ok(q.choices.every(text => text.trim() === text && text.length));
+  assert.ok(q.explanation.length > 8);
+  assert.match(q.tag, /^高校英語・/);
+  assert.equal(q.visual, undefined);
+}
+for (const [topic, entries] of Object.entries(senior)) {
+  assert.ok(entries.length >= 20);
+  for (const entry of entries) {
+    assert.ok(!ids.has(entry.id));
+    ids.add(entry.id);
+    const recentIds = entries.filter(other => entry !== other).map(e => e.id);
+    for (const boss of [true,false]) {
+      context.Math = Object.assign(Object.create(Math), {random:() => boss ? .75 : .25});
+      const q = generateQuestion({subject:'seniorEnglish', topic, recentIds, boss});
+      checkSenior(q);
+      assert.equal(q.topic, topic);
+      assert.equal(q.id, entry.id);
+      assert.equal(q.timeLimitSec, entry.term ? 15 : 20);
+      if (entry.term) {
+        assert.equal(q.answer, boss ? entry.meaning : entry.term);
+        assert.ok(!q.question.includes(q.answer));
+        assert.equal(q.speech, boss ? entry.term : undefined);
+        assert.ok(q.explanation.includes(entry.example));
+      } else {
+        assert.equal(q.answer, entry.answer);
+        assert.ok(q.question.includes('___'));
+        assert.equal(q.speech, topic === 'dialogue' ? entry.prompt : undefined);
+      }
+    }
+  }
+}
+context.Math = Math;
+for (let run = 0; run < 100; run++) {
+  const recentIds = [], counts = new Map();
+  for (let i = 0; i < 10; i++) {
+    const q = generateQuestion({subject:'seniorEnglish', topic:'mix', recentIds, boss:i%2 === 1});
+    checkSenior(q);
+    assert.ok(!recentIds.includes(q.id));
+    recentIds.push(q.id);
+    counts.set(q.topic, (counts.get(q.topic) || 0) + 1);
+  }
+  assert.deepEqual([...counts.values()], [2,2,2,2,2]);
+}
+console.log('High school English passed for ' + ids.size + ' entries and 100 balanced races.');

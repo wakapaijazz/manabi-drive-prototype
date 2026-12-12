@@ -121,6 +121,11 @@ button:focus-visible, select:focus-visible { outline: 3px solid #faf6cb; outline
 .subject-tab.is-active { color: var(--accent-ink); background: var(--lime); border-color: var(--lime); }
 .subject-icon { color: #c2d6ff; line-height: 1; font-size: .94rem; font-weight: 900; }
 .subject-tab.is-active .subject-icon { color: inherit; }
+.subject-tab[data-subject="seniorEnglish"] { grid-column: 1 / -1; }
+.senior .two-way-help { display: none; }
+.senior .question-main h2 { white-space: pre-line; font-size: clamp(1.06rem, 2vw, 1.55rem); }
+.senior .road-choice strong { font-size: clamp(.95rem, 1.4vw, 1.14rem); line-height: 1.32; }
+.senior .feedback-copy p { white-space: pre-line; }
 
 .course-fields { display: grid; gap: 12px; margin-top: 17px; }
 .course-fields > div { min-width: 0; }
@@ -455,6 +460,14 @@ kbd {
 .finish-stats span { padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #101825; font-size: .875rem; }
 .finish-stats strong { font-size: 1rem; color: var(--lime); }
 .play-again { margin-top: 15px; width: 100%; }
+.english-report { margin-top: 16px; font-size: .85rem; text-align: left; }
+.skill-score { display: grid; grid-template-columns: 8em 1fr auto; align-items: center; gap: 8px; margin-top: 4px; }
+.skill-score strong { font-variant-numeric: tabular-nums; }
+.skill-score meter { width: 100%; accent-color: var(--lime); }
+.english-report summary { margin-top: 12px; cursor: pointer; padding: 10px; border-radius: 6px; background: #223148; }
+.english-report article { padding: 10px 3px; border-bottom: 1px solid #3b506a; overflow-wrap: anywhere; white-space: pre-line; }
+.english-report article strong { display: block; margin-top: 4px; color: var(--lime); }
+.english-report p { margin: 2px 0; }
 
 @media (hover: hover) {
   .icon-button:hover, .restart-button:hover, .speak-button:hover, .subject-tab:not(.is-active):hover, .vehicle-choice:hover:not(:disabled) { background: #293952; border-color: #738baa; }
@@ -493,10 +506,18 @@ kbd {
   .settings-toggle[aria-expanded="true"] .chevron { transform: translateY(2px) rotate(225deg); }
   .settings-label { display: flex; align-items: center; gap: 8px; }
   .sidebar-content { padding: 5px 13px 13px; }
-  .subject-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .subject-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .subject-tab[data-subject="seniorEnglish"] { grid-column: auto; }
+  .subject-tab { flex-direction: column; gap: 2px; padding-inline: 1px; font-size: clamp(.7rem, 3.4vw, .875rem); }
   .course-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vehicle-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .world { height: clamp(210px, 53vw, 400px); }
+}
+
+@media (max-width: 660px) {
+  .senior .road-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .senior .road-choice strong { font-size: .9rem; }
+  .senior .road-choice { padding: 5px 8px 7px; min-height: 55px; }
 }
 
 @media (max-width: 540px) {

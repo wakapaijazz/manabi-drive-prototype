@@ -1004,6 +1004,212 @@
     });
   }
 
+  // 同じ品詞・用法のグループから、英訳・和訳それぞれの誤答を選ぶ。
+  function vocabularyGroup(entries) {
+    return entries.map(([term, meaning, example]) => ({term, meaning, example, entries}));
+  }
+
+  const SENIOR_ENGLISH = {
+    words: [
+      ...vocabularyGroup([
+        ["evidence", "証拠", "There is little evidence to support this theory."],
+        ["assumption", "仮定", "We tested our assumption with a survey."],
+        ["consequence", "結果", "One consequence of the drought was higher food prices."],
+        ["alternative", "代わりの選択肢", "Cycling is a cheap alternative to driving."],
+        ["obstacle", "障害", "A lack of funds was our biggest obstacle."],
+        ["incentive", "動機づけとなるもの", "The prize gave us an incentive to work harder."],
+        ["perspective", "物の見方", "Travel gave me a new perspective on my own culture."],
+        ["controversy", "論争", "The new rule caused considerable controversy."],
+        ["proportion", "割合", "A large proportion of the island is forest."],
+        ["prejudice", "偏見", "Education can help reduce prejudice."],
+        ["resource", "資源", "Fresh water is a valuable resource."],
+        ["distinction", "区別", "Can you make a distinction between fact and opinion?"]
+      ]),
+      ...vocabularyGroup([
+        ["acknowledge", "認める", "She acknowledged her mistake."],
+        ["anticipate", "予想する", "We anticipate a rise in demand."],
+        ["justify", "正当化する", "How can you justify the extra cost?"],
+        ["acquire", "習得する", "Children acquire language through interaction."],
+        ["preserve", "保存する", "The town decided to preserve its oldest building."],
+        ["undermine", "徐々に弱める", "Rumors can undermine trust."],
+        ["demonstrate", "実際に示す", "This experiment demonstrates how heat travels."],
+        ["estimate", "見積もる", "We estimated the cost at fifty dollars."],
+        ["distinguish", "見分ける", "Can you distinguish these two sounds?"],
+        ["eliminate", "取り除く", "We need to eliminate unnecessary steps."],
+        ["emphasize", "強調する", "The report emphasizes the need for change."],
+        ["adapt", "適応する", "Plants adapt to their environment."]
+      ]),
+      ...vocabularyGroup([
+        ["inevitable", "避けられない", "Some delays were inevitable."],
+        ["reluctant", "気が進まない", "I was reluctant to speak in public."],
+        ["substantial", "かなりの量の", "The project requires substantial funding."],
+        ["temporary", "一時的な", "This is only a temporary solution."],
+        ["accurate", "正確な", "We need accurate information."],
+        ["vulnerable", "被害を受けやすい", "Coastal towns are vulnerable to storms."],
+        ["mutual", "相互の", "Teamwork depends on mutual trust."],
+        ["ambiguous", "複数の解釈ができる", "The last sentence is ambiguous."]
+      ])
+    ],
+    idioms: [
+      ...vocabularyGroup([
+        ["take into account", "考慮に入れる", "We must take the weather into account."],
+        ["put up with", "我慢する", "I cannot put up with this noise."],
+        ["come up with", "思いつく", "They came up with a clever plan."],
+        ["get rid of", "処分する", "We got rid of our old furniture."],
+        ["look up to", "尊敬する", "Many students look up to her."],
+        ["make up for", "埋め合わせる", "I will make up for lost time."],
+        ["take advantage of", "活用する", "Take advantage of the free classes."],
+        ["run out of", "使い果たす", "We ran out of paper."],
+        ["keep up with", "遅れずについていく", "It is hard to keep up with the news."],
+        ["look into", "調査する", "The school will look into the problem."],
+        ["do away with", "廃止する", "They did away with the old rule."],
+        ["bring about", "引き起こす", "Small changes can bring about big results."],
+        ["turn down", "断る", "She turned down the offer."],
+        ["carry out", "実行する", "They carried out the plan."],
+        ["put off", "延期する", "We put off the meeting until Friday."],
+        ["stand for", "表す", "What does this symbol stand for?"]
+      ]),
+      ...vocabularyGroup([
+        ["on behalf of", "〜を代表して", "I spoke on behalf of my class."],
+        ["in spite of", "〜にもかかわらず", "We won in spite of the rain."],
+        ["in terms of", "〜の観点から", "Compare the plans in terms of cost."],
+        ["in addition to", "〜に加えて", "She plays tennis in addition to soccer."],
+        ["at the expense of", "〜を犠牲にして", "Do not seek success at the expense of your health."],
+        ["in response to", "〜に応じて", "We changed the schedule in response to requests."],
+        ["for the sake of", "〜のためを思って", "We moved for the sake of our children."],
+        ["by means of", "〜を用いて", "They communicated by means of signs."]
+      ])
+    ],
+    // 各行は問題文、正解、誤答3つ、解説の順。
+    collocations: [
+      ["We need to ___ a decision by noon.", "make", "do", "set", "give", "make a decision で「決断する」。"],
+      ["The team worked late to ___ the deadline.", "meet", "arrive", "catch", "touch", "meet a deadline は「締め切りに間に合わせる」。"],
+      ["We must ___ responsibility for our actions.", "take", "do", "belong", "put", "take responsibility for で「〜に責任を持つ」。"],
+      ["The project will ___ an important role in education.", "play", "do", "put", "move", "play a role in で「〜で役割を果たす」。"],
+      ["The article helped ___ awareness of climate change.", "raise", "rise", "lift", "climb", "raise awareness of は「〜への意識を高める」。"],
+      ["The scientists will ___ an experiment tomorrow.", "conduct", "commit", "compete", "express", "conduct an experiment で「実験を行う」。"],
+      ["The two sides finally ___ an agreement.", "reached", "arrived", "came", "caught", "reach an agreement は「合意に達する」。"],
+      ["The company plans to ___ a new product in May.", "launch", "depart", "commence", "arrive", "launch a product は「製品を発売する」。"],
+      ["The storm caused ___ damage to the bridge.", "severe", "thick", "tall", "wealthy", "severe damage で「甚大な被害」。"],
+      ["Our flight was delayed by ___ fog.", "dense", "steep", "crowded", "large", "dense fog は「濃い霧」。視界が悪い状況を表す。"],
+      ["I have a ___ memory of my first day at school.", "vivid", "shining", "loud", "flashy", "a vivid memory は「鮮明な記憶」。"],
+      ["There is a ___ possibility of snow tonight.", "slight", "shallow", "gentle", "mild", "a slight possibility で「わずかな可能性」。"],
+      ["I was ___ disappointed by the result.", "deeply", "broadly", "widely", "vastly", "deeply disappointed は「深く失望した」。"],
+      ["The two issues are ___ related.", "closely", "nearly", "briefly", "shortly", "closely related で「密接に関係している」。"],
+      ["This species is ___ distributed across Asia.", "widely", "greatly", "heavily", "deeply", "widely distributed は「広く分布している」。"],
+      ["The doctor ___ advised me to rest.", "strongly", "thickly", "largely", "widely", "strongly advise は「強く勧める」。"],
+      ["We ___ customers a fee for delivery.", "charge", "spend", "cost", "earn", "charge 人 a fee for ... は「人に〜の料金を請求する」。"],
+      ["I need to ___ an appointment with the dentist.", "make", "do", "take up", "carry", "make an appointment で「予約を取る」。"],
+      ["We have ___ significant progress this year.", "made", "done", "caught", "given", "make progress は「進歩する」。progress は不可算名詞。"],
+      ["The new policy will ___ effect next month.", "take", "make", "do", "bring", "take effect は「効力を生じる」。"],
+      ["Please ___ close attention to the instructions.", "pay", "spend", "cost", "owe", "pay attention to は「〜に注意を払う」。"],
+      ["We cannot ___ a conclusion from one example.", "draw", "paint", "pull", "sketch", "draw a conclusion は「結論を導き出す」。"],
+      ["The campaign aims to ___ funds for a shelter.", "raise", "rise", "arise", "stand", "raise funds は「資金を集める」。rise は自動詞。"],
+      ["The singer ___ a new world record last night.", "set", "put", "gave", "took", "set a record で「記録を樹立する」。"]
+    ],
+    dialogue: [
+      ["Would you mind if I opened the window?", "Not at all. Go ahead.", "Yes, I opened it.", "Neither do I.", "No, I haven't.", "Would you mind ...? に Not at all. と答えると「構いません」。"],
+      ["I didn't get the internship.", "I'm sorry to hear that.", "Congratulations!", "You're welcome.", "I'm glad you got it.", "残念な知らせには「それは残念だったね」と共感を示す。"],
+      ["Could you give me a hand with these boxes?", "Sure. Which ones?", "It's on my wrist.", "Yes, I have two.", "They gave them back.", "give someone a hand は「人に手を貸す」。"],
+      ["I'm afraid I have to cancel our lunch.", "No worries. Another time?", "It's a quarter past two.", "I had a sandwich.", "You're welcome.", "相手の都合を受け入れて別の機会を提案する。"],
+      ["How did your presentation go?", "Better than I expected.", "By subway.", "To the main hall.", "About a week ago.", "How did ... go? は「〜はどうだった？」と結果を尋ねる。"],
+      ["I'm torn between art and science.", "Why not try both?", "You chose both last week.", "Neither of us has.", "It was a close match.", "be torn between A and B は「AとBで迷う」。"],
+      ["Could I speak to Ms. Lee, please?", "Hold on a moment.", "It's a good speech.", "Yes, I spoke English.", "I don't mind the price.", "電話の取り次ぎで Hold on. は「そのままお待ちください」。"],
+      ["I've never seen such a beautiful sunset.", "Neither have I.", "So have I.", "Neither did I.", "So do I.", "否定の経験への同意は Neither ＋ have ＋ 主語。"],
+      ["Do you happen to know when the library closes?", "At six, I believe.", "Since last year.", "For three hours.", "Twice a week.", "when で閉館時刻を尋ねている。I believe は「確か〜だと思う」。"],
+      ["Thanks for covering my shift yesterday.", "Anytime.", "Here you are.", "That's what I ordered.", "Yes, it was covered in snow.", "Anytime. は感謝に対して「いつでもどうぞ」。"],
+      ["I'm taking my driving test tomorrow.", "I'll keep my fingers crossed.", "I passed it yesterday, too.", "Sorry I missed it.", "How did it go yesterday?", "keep one's fingers crossed は「幸運を祈る」。"],
+      ["The concert is sold out. I really wanted to go.", "What a shame!", "Enjoy the show tonight!", "How was your seat?", "Here is your change.", "期待がかなわず残念なときに What a shame! を使う。"],
+      ["I'm sorry I'm late. Have you been waiting long?", "No, I just got here.", "Just across the street.", "It starts next year.", "I took the shorter one.", "待っていた時間を聞かれて「今着いたところ」と返す。"],
+      ["Do you think you could turn the music down?", "Of course. Is this better?", "Yes, it's upstairs.", "I turned left.", "I play the guitar.", "turn down はここでは「音量を下げる」。"],
+      ["Would you like another slice of cake?", "No, thanks. I'm full.", "Yes, I like baking.", "It's half past five.", "Not since Monday.", "Would you like ...? は申し出。満腹なので丁寧に断る。"],
+      ["I can't make it to practice today.", "I'll let the coach know.", "I made it from wood.", "It fits perfectly.", "Good luck at practice today!", "can't make it は「都合がつかず行けない」。"],
+      ["Is this seat taken?", "No, feel free to sit here.", "Yes, take it home.", "It takes an hour.", "It's taken by bus.", "Is this seat taken? は席が使われているかを尋ねる表現。"],
+      ["I'm having trouble understanding this graph.", "Let me walk you through it.", "I'm glad you figured it out.", "Thanks for explaining it.", "No, I didn't draw it.", "walk someone through は「順を追って人に説明する」。"],
+      ["Would Friday work for you instead?", "Yes, I'm free that day.", "Yes, I worked yesterday.", "It was held last week.", "I usually work from home on Mondays.", "予定を決めるときの work は「都合がよい」。"],
+      ["I'm sorry, but I ordered tea, not coffee.", "I'll replace it right away.", "Yes, it's a coffee shop.", "I'll bring you more coffee.", "So the coffee was right.", "注文違いの指摘に対してすぐ交換すると伝える。"],
+      ["How often do you volunteer at the shelter?", "Every other Saturday.", "For about two hours.", "Since last June.", "In two weeks.", "頻度への答え。every other Saturday は「隔週の土曜日」。"],
+      ["I missed the last bus home.", "Do you need a ride?", "Did you enjoy the ride home?", "How was your seat on it?", "Was it a smooth trip?", "乗り遅れた相手に車で送ろうかと申し出る。"],
+      ["Could you say that again? I didn't catch the last part.", "Sure. I said “Gate Nine.”", "I caught the train.", "It was the last one.", "No, I dropped it.", "この catch は「聞き取る」。聞こえなかった部分を繰り返す。"],
+      ["What do you make of the new proposal?", "I think it's promising.", "It's made of steel.", "It makes three copies.", "By hand, mostly.", "What do you make of ...? は「〜をどう思う？」。"]
+    ],
+    fill: [
+      ["If I ___ you, I would accept the offer.", "were", "am", "will be", "have been", "現在の事実とは違う仮定。If I were you は「もし私があなたなら」。"],
+      ["If we had left earlier, we ___ the train yesterday.", "could have caught", "can catch", "will catch", "have caught", "過去に実現しなかった可能性は could have ＋ 過去分詞。"],
+      ["I wish I ___ my umbrella with me now.", "had", "have", "will have", "am having", "現在の事実に反する願望は wish ＋ 過去形。"],
+      ["By next July, I ___ here for ten years.", "will have lived", "lived", "had lived", "am living", "未来の時点までの継続は未来完了形で表す。"],
+      ["The train ___ by the time we reached the station.", "had already left", "will already leave", "has already left", "already leaves", "駅に着いた時点より前の出来事なので過去完了形。"],
+      ["It has been three years ___ I last saw him.", "since", "until", "during", "by", "It has been ＋ 期間 ＋ since ... は「〜してから…になる」。"],
+      ["The girl ___ essay won the prize is my cousin.", "whose", "whom", "which", "who", "名詞 essay の前に置き、所有関係を表す whose を使う。"],
+      ["This is the village ___ my grandfather was born.", "where", "which", "what", "whose", "後ろの文に場所の情報を補う関係副詞 where。"],
+      ["___ surprised me most was her patience.", "What", "That", "Which", "It", "What surprised me most は「私が一番驚いたこと」。"],
+      ["The book, ___ I borrowed yesterday, is fascinating.", "which", "that", "what", "who", "コンマで補足説明を加えるときに関係代名詞 that は使えない。"],
+      ["She suggested ___ a short break.", "taking", "to take", "take", "to taking", "suggest の直後に動作を続けるときは動名詞を使う。"],
+      ["I look forward to ___ you in person.", "meeting", "meet", "have met", "be met", "look forward to の to は前置詞。後ろには名詞か動名詞を置く。"],
+      ["The teacher made us ___ the report.", "rewrite", "to rewrite", "rewriting", "rewritten", "使役の make ＋ 人 ＋ 動詞の原形で「人に〜させる」。"],
+      ["We were made ___ outside for an hour.", "to wait", "wait", "waiting", "waited", "使役の make を受け身にすると be made to do になる。"],
+      ["I had my bicycle ___ at the shop yesterday.", "repaired", "repair", "to repair", "repairing", "have ＋ 物 ＋ 過去分詞は「物を〜してもらう」。"],
+      ["___ from above, the lake looks like a heart.", "Seen", "Seeing", "To see", "Having seen", "湖は見られる側なので、受け身の意味の過去分詞で始める。"],
+      ["___ all her work, she went out for a walk.", "Having finished", "Had finished", "Has finished", "To be finished", "主節より前に終えた動作は Having ＋ 過去分詞で表せる。"],
+      ["Never before ___ such a spectacular view.", "had I seen", "I had seen", "I saw", "I have seen", "否定表現を文頭に置くと、助動詞が主語の前に出る。"],
+      ["Not until midnight ___ the truth.", "did he realize", "he realized", "he did realize", "realized he", "Not until ... が文頭にあるため主語と助動詞の順序が逆になる。"],
+      ["The harder you practice, ___ you become.", "the better", "better than", "the best", "as good", "the ＋ 比較級を繰り返すと「〜すればするほど…」。"],
+      ["I'd rather you ___ anyone about this for now.", "didn't tell", "not telling", "not to tell", "won't tell", "would rather ＋ 主語 ＋ 過去形で、今後の行動への希望を表す。"],
+      ["___ the heavy rain, the match continued.", "Despite", "Although", "Even though", "Because", "名詞句の前で「〜にもかかわらず」を表す前置詞 despite。"],
+      ["She spoke slowly ___ everyone could follow her.", "so that", "in order to", "despite", "due to", "目的を表す so that の後ろには主語と動詞を伴う文が続く。"],
+      ["The equipment in these rooms ___ checked every day.", "is", "are", "have", "being", "主語 equipment は不可算名詞で、単数として扱う。"]
+    ]
+  };
+  const seniorLabels = {words:'英単語', idioms:'英熟語', collocations:'コロケーション', dialogue:'会話文', fill:'空所補充'};
+  for (const [kind, rows] of Object.entries(SENIOR_ENGLISH)) {
+    SENIOR_ENGLISH[kind] = rows.map((row, index) => {
+      const id = `hs-${kind}-${index}`;
+      if (row.term) return {id, ...row};
+      const [prompt, answer, ...rest] = row;
+      const note = rest.pop();
+      return {id, prompt, answer, wrong:rest, note};
+    });
+  }
+
+  function shuffled(items) {
+    const copy = items.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = rand(0, i);
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function seniorEnglishQuestion(topic, recentIds) {
+    let kind = topic;
+    if (!SENIOR_ENGLISH[kind]) {
+      // 5問ごとに全分野を1回ずつ。次の道路の先読みでも順番を保持する。
+      const kinds = Object.keys(SENIOR_ENGLISH);
+      const counts = kinds.map(k => recentIds.filter(id => id.startsWith('hs-' + k + '-')).length);
+      kind = pick(kinds.filter((_, i) => counts[i] === Math.min(...counts)));
+    }
+    const entry = freshItem(SENIOR_ENGLISH[kind], recentIds);
+    let {prompt, answer, wrong, note} = entry;
+    let speech;
+    if (entry.term) {
+      const toEnglish = coin();
+      prompt = toEnglish ? `「${entry.meaning}」を英語で表すと？` : `“${entry.term}” の意味は？`;
+      answer = toEnglish ? entry.term : entry.meaning;
+      const pool = entry.entries.map(pair => pair[toEnglish ? 0 : 1]).filter(text => text !== answer);
+      wrong = shuffled(pool).slice(0, 3);
+      note = `${entry.term}（${entry.meaning}）\n${entry.example}`;
+      if (!toEnglish) speech = entry.term;
+    } else if (kind === 'dialogue') {
+      speech = prompt;
+      prompt = 'A　' + prompt + '\nB　___';
+    }
+    const choices = shuffled([answer, ...wrong]);
+    return multiChoices({id:entry.id, question:prompt, explanation:note}, choices, choices.indexOf(answer), {
+      topic:kind, tag:'高校英語・' + seniorLabels[kind], timeLimitSec:entry.term ? 15 : 20, speech,
+      gradeTag:kind === 'dialogue' ? '自然な応答を選ぶ' : entry.term ? '' : '空欄に入る語句を選ぶ'
+    });
+  }
+
   function generateQuestion({subject='math', topic='mix', grade=3, recentIds=[], boss=false, mathLevel=1}={}) {
     let question;
     if (subject === 'math') {
@@ -1019,6 +1225,8 @@
       question = kanjiQuestion(topic, Number(grade), recentIds);
     } else if (subject === 'juniorEnglish') {
       question = juniorEnglishQuestion(topic, recentIds);
+    } else if (subject === 'seniorEnglish') {
+      question = seniorEnglishQuestion(topic, recentIds);
     } else {
       question = englishQuestion(topic, recentIds);
     }
@@ -1037,6 +1245,7 @@
     JUNIOR_ENGLISH_WORDS,
     JUNIOR_ENGLISH_IDIOMS,
     JUNIOR_ENGLISH_DIALOGUES,
-    JUNIOR_ENGLISH_FILLINS
+    JUNIOR_ENGLISH_FILLINS,
+    SENIOR_ENGLISH
   };
 })();

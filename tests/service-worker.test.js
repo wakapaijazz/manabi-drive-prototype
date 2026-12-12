@@ -56,16 +56,19 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8')
     assert.ok(response, `request was not intercepted: ${relative}`);
     return response;
   }
-  const script = await offlineFetch('drive-3d.js?v=shift', 'script');
+  const vehicles = await offlineFetch('vehicle-models.js?v=gt', 'script');
+  assert.match(await vehicles.text(), /DriveVehicles/);
+  const script = await offlineFetch('drive-3d.js?v=gt', 'script');
   assert.match(await script.text(), /class DriveScene/);
-  const questions = await offlineFetch('questions.js?v=stages5', 'script');
+  const questions = await offlineFetch('questions.js?v=gt', 'script');
   const questionsText = await questions.text();
   assert.match(questionsText, /ensureAnswerChoice/);
   assert.match(questionsText, /KANJI_SENTENCES/);
   assert.match(questionsText, /MATH_LEVELS/);
-  const stylesheet = await offlineFetch('style.css?v=shift', 'style');
+  assert.match(questionsText, /SENIOR_ENGLISH/);
+  const stylesheet = await offlineFetch('style.css?v=gt', 'style');
   assert.match(await stylesheet.text(), /\.cockpit/);
-  const app = await offlineFetch('app.js?v=sampled', 'script');
+  const app = await offlineFetch('app.js?v=gt', 'script');
   assert.match(await app.text(), /startGame/);
   const geometry = await offlineFetch('road-geometry.js?v=linked', 'script');
   assert.match(await geometry.text(), /sampleLinkedRoute/);

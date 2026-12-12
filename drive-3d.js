@@ -136,20 +136,12 @@
       this.materials = {
         road: new THREE.MeshStandardMaterial({color: 0x465155, map: makeAsphaltTexture(), roughness: .98, side: THREE.DoubleSide}),
         edge: new THREE.MeshBasicMaterial({color: 0xe8d6a3, side: THREE.DoubleSide}),
-        marking: new THREE.MeshBasicMaterial({color: 0xe8ede3, side: THREE.DoubleSide}),
-        blue: new THREE.MeshStandardMaterial({color: 0x1477d4, metalness: .35, roughness: .32}),
-        trim: new THREE.MeshStandardMaterial({color: 0x122840, metalness: .22, roughness: .48}),
-        glass: new THREE.MeshStandardMaterial({color: 0x60c9e6, metalness: .32, roughness: .23}),
-        windshield: new THREE.MeshPhysicalMaterial({color: 0x12283f, metalness: .48, roughness: .2, clearcoat: .85, clearcoatRoughness: .25}),
-        rubber: new THREE.MeshStandardMaterial({color: 0x181d23, roughness: .95}),
-        wheel: new THREE.MeshStandardMaterial({color: 0x95a7b0, metalness: .65, roughness: .3}),
-        light: new THREE.MeshBasicMaterial({color: 0xff4b65}),
-        lightCore: new THREE.MeshBasicMaterial({color: 0xffb8a5})
+        marking: new THREE.MeshBasicMaterial({color: 0xe8ede3, side: THREE.DoubleSide})
       };
+      this.finishes = new root.DriveVehicles.Finishes();
       this.setupEnvironment();
       this.createSpeedEffects();
       this.setStage(1);
-      this.applyVehiclePalette(this.vehicle);
       this.createCar(this.vehicle);
       this.resize();
       this.reset(2);
@@ -286,6 +278,7 @@
       const palette = palettes[stage] || palettes[1];
       const nextStage = Number(stage) || 1;
       this.stage = nextStage;
+      this.finishes.setStage(this.stage);
       const sky = this.sky.material.uniforms;
       sky.zenith.value.setHex(palette.sky);
       sky.horizon.value.setHex(palette.fog);
@@ -490,18 +483,13 @@
       return concreteDark;
     }
 
-    applyVehiclePalette(vehicle) {
-      this.materials.blue.color.setHex(vehicle.body ?? DEFAULT_VEHICLE.body);
-      this.materials.trim.color.setHex(vehicle.trim ?? DEFAULT_VEHICLE.trim);
-      this.materials.glass.color.setHex(vehicle.glass ?? DEFAULT_VEHICLE.glass);
-    }
-
     disposeCar(car) {
       if (!car) return;
       car.traverse(object => {
         if (object.geometry) object.geometry.dispose();
       });
       for (const material of car.userData.materials) material.dispose();
+      car.userData.shadow.dispose();
     }
 
     setVehicle(vehicle = DEFAULT_VEHICLE) {
@@ -515,7 +503,6 @@
         this.disposeCar(this.car);
       }
       this.vehicle = next;
-      this.applyVehiclePalette(next);
       this.createCar(next);
       if (position) this.car.position.copy(position);
       if (rotation) this.car.rotation.copy(rotation);
@@ -535,132 +522,7 @@
       this.chassis = chassis;
       this.wheels = [];
       this.frontPivots = [];
-      const materials = this.materials;
-      const meshAt = (parent, geometry, material, x, y, z) => {
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.set(x, y, z);
-        parent.add(mesh);
-        return mesh;
-      };
-      const box = (w, h, d, x, y, z, material) =>
-        meshAt(chassis, new THREE.BoxGeometry(w, h, d), material, x, y, z);
-
-      const addWheel = (x, z, radius, front = z > 0) => {
-        const pivot = new THREE.Group();
-        pivot.position.set(x, radius, z);
-        const wheel = new THREE.Group();
-        wheel.userData.radius = radius;
-        const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, .47, 24), materials.rubber);
-        tire.rotation.z = Math.PI / 2;
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * .62, radius * .62, .48, 20), materials.trim);
-        hub.rotation.z = Math.PI / 2;
-        wheel.add(tire, hub);
-        const outerX = x === 0 ? 0 : Math.sign(x) * .25;
-        const rim = meshAt(wheel, new THREE.TorusGeometry(radius * .53, .025, 5, 20), materials.wheel, outerX, 0, 0);
-        rim.rotation.y = Math.PI / 2;
-        for (let spoke = 0; spoke < 3; spoke++) {
-          const bar = meshAt(wheel, new THREE.BoxGeometry(.035, .044, radius * 1.02), materials.wheel, outerX, 0, 0);
-          bar.rotation.x = spoke * Math.PI / 3;
-        }
-        pivot.add(wheel);
-        // The sprung body rolls independently of the tyre contact patches.
-        (vehicle.style === 'bike' ? chassis : axle).add(pivot);
-        this.wheels.push(wheel);
-        if (front) this.frontPivots.push(pivot);
-      };
-
-      if (vehicle.style === 'bike') {
-        const body = new THREE.Mesh(new THREE.SphereGeometry(.76, 18, 12), this.materials.blue);
-        body.scale.set(.57, .42, 1.55);
-        body.position.y = .86;
-        chassis.add(body);
-        const tank = new THREE.Mesh(new THREE.SphereGeometry(.5, 16, 10), this.materials.blue);
-        tank.scale.set(.62, .42, 1.05);
-        tank.position.set(0, 1.02, .35);
-        chassis.add(tank);
-        const windshield = new THREE.Mesh(new THREE.SphereGeometry(.45, 16, 10), materials.windshield);
-        windshield.scale.set(.52, .58, .8);
-        windshield.position.set(0, 1.18, .72);
-        chassis.add(windshield);
-        const handlebar = new THREE.Mesh(new THREE.BoxGeometry(1.15, .08, .08), this.materials.trim);
-        handlebar.position.set(0, 1.24, 1.12);
-        chassis.add(handlebar);
-        addWheel(0, -1.3, .58, false);
-        addWheel(0, 1.3, .58, true);
-        const headlight = new THREE.Mesh(new THREE.SphereGeometry(.14, 12, 8), materials.lightCore);
-        headlight.position.set(0, 1.28, 1.48);
-        chassis.add(headlight);
-        box(.32, .105, .08, 0, .91, -1.19, materials.light);
-        box(.29, .18, .55, 0, .94, -.58, materials.trim);
-      } else if (vehicle.style === 'truck') {
-        const lower = new THREE.Mesh(new THREE.BoxGeometry(2.35, .58, 4.25), this.materials.blue);
-        lower.position.set(0, .63, -.15);
-        chassis.add(lower);
-        const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.38, 2.18), this.materials.blue);
-        cargo.position.set(0, 1.35, -1.05);
-        chassis.add(cargo);
-        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.08, 1.2, 1.55), this.materials.blue);
-        cab.position.set(0, 1.24, .82);
-        chassis.add(cab);
-        const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.7, .44, .06), this.materials.glass);
-        windshield.position.set(0, 1.42, 1.61);
-        chassis.add(windshield);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(2.24, .12, 1.72), this.materials.trim);
-        roof.position.set(0, 1.91, .72);
-        chassis.add(roof);
-        box(2.26, .87, .08, 0, 1.3, -2.15, materials.trim);
-        box(2.16, .12, .09, 0, 1.65, -2.2, materials.wheel);
-        for (const y of [1.02, 1.18, 1.34, 1.50]) box(1.88, .026, .06, 0, y, -2.21, materials.wheel);
-        for (const side of [-1, 1]) {
-          addWheel(side * 1.17, -1.32, .55, false);
-          addWheel(side * 1.17, .92, .55, true);
-        }
-        for (const x of [-.62, .62]) {
-          const tailLight = new THREE.Mesh(new THREE.BoxGeometry(.38, .14, .08), this.materials.light);
-          tailLight.position.set(x, .84, -2.31);
-          chassis.add(tailLight);
-        }
-      } else {
-        const shape = new THREE.Shape();
-        shape.moveTo(-1.13, -1.97);
-        shape.quadraticCurveTo(-1.39, -1.7, -1.32, -1.23);
-        shape.quadraticCurveTo(-1.18, .35, -.96, 1.57);
-        shape.quadraticCurveTo(-.77, 2.18, -.45, 2.36);
-        shape.lineTo(.45, 2.36);
-        shape.quadraticCurveTo(.77, 2.18, .96, 1.57);
-        shape.quadraticCurveTo(1.18, .35, 1.32, -1.23);
-        shape.quadraticCurveTo(1.39, -1.7, 1.13, -1.97);
-        shape.closePath();
-        const body = meshAt(chassis, new THREE.ExtrudeGeometry(shape, {
-          depth: .46, bevelEnabled: true, bevelSize: .10, bevelThickness: .12, bevelSegments: 3
-        }), materials.blue, 0, .77, 0);
-        body.rotation.x = Math.PI / 2;
-        const canopy = meshAt(chassis, new THREE.SphereGeometry(1, 26, 14), materials.windshield, 0, .84, .02);
-        canopy.scale.set(.71, .63, 1.18);
-        box(.94, .05, .72, 0, .91, -1.43, materials.trim);
-        box(2.42, .27, .20, 0, .62, -1.99, materials.trim);
-        box(2.42, .10, .4, 0, .34, -1.99, materials.trim);
-        box(2.97, .115, .44, 0, 1.32, -1.8, materials.trim).rotation.x = -.09;
-        box(2.88, .050, .075, 0, 1.32, -2.03, materials.glass);
-        box(2.65, .10, .38, 0, .29, 2.03, materials.trim);
-        box(.20, .028, 1.08, 0, .9, 1.65, materials.marking);
-        for (const x of [-.52, -.26, 0, .26, .52]) box(.052, .17, .31, x, .32, -2.07, materials.trim);
-        for (const side of [-1, 1]) {
-          const shoulder = meshAt(chassis, new THREE.SphereGeometry(1, 20, 12), materials.blue, side * .99, .62, -1.18);
-          shoulder.scale.set(.44, .36, .88);
-          box(.08, .11, 2.01, side * 1.24, .33, .06, materials.wheel);
-          box(.08, .27, .48, side * 1.43, 1.36, -1.80, materials.blue);
-          box(.085, .51, .20, side * .62, 1.06, -1.79, materials.trim).rotation.x = .24;
-          box(.65, .132, .05, side * .84, .75, -2.108, materials.light);
-          box(.52, .026, .023, side * .87, .772, -2.138, materials.lightCore);
-          const outlet = meshAt(chassis, new THREE.CylinderGeometry(.13, .14, .16, 14), materials.wheel, side * .45, .48, -2.15);
-          outlet.rotation.x = Math.PI / 2;
-          const aperture = meshAt(chassis, new THREE.CircleGeometry(.093, 14), materials.rubber, side * .45, .48, -2.232);
-          aperture.rotation.y = Math.PI;
-          addWheel(side * 1.16, -1.38, .48, false);
-          addWheel(side * 1.16, 1.32, .46, true);
-        }
-      }
+      root.DriveVehicles.build(this, vehicle);
       this.exhausts = [];
       const flameMaterial = new THREE.ShaderMaterial({
         uniforms:{pulse:{value:0}},
@@ -684,12 +546,11 @@
           }`
       });
       car.userData.materials.push(flameMaterial);
-      const exhaustPositions = vehicle.style === 'bike' ? [0] : [-.45, .45];
-      for (const x of exhaustPositions) {
+      for (const [x,y,z] of this.nozzles) {
         const flame = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1), flameMaterial);
         flame.rotation.x = -Math.PI / 2;
-        flame.userData.nozzle = vehicle.style === 'bike' ? -1.72 : -2.24;
-        flame.position.set(x, vehicle.style === 'truck' ? .54 : .48, flame.userData.nozzle);
+        flame.userData.nozzle = z;
+        flame.position.set(x, y, z);
         flame.visible = false;
         chassis.add(flame);
         this.exhausts.push(flame);
@@ -701,12 +562,6 @@
       this.jetGlow.visible = false;
       car.userData.materials.push(this.jetGlow.material);
       axle.add(this.jetGlow);
-      const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({color: 0x0e2024, transparent: true, opacity: .27, depthWrite: false}));
-      car.userData.materials.push(shadow.material);
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.scale.set(vehicle.style === 'bike' ? 1.1 : vehicle.style === 'truck' ? 1.75 : 1.8, vehicle.style === 'bike' ? 2.6 : 3, 1);
-      shadow.position.y = .018;
-      car.add(shadow);
       this.scene.add(car);
     }
 
@@ -1188,6 +1043,7 @@
     }
 
     render() {
+      root.DriveVehicles.illuminate(this);
       this.sky.position.copy(this.camera.position);
       this.ground.position.z = this.camera.position.z;
       this.renderer.render(this.scene, this.camera);

@@ -21,6 +21,7 @@ const document = {createElement: () => ({
   })
 })};
 const file = path.join(__dirname, '..', 'drive-3d.js');
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'vehicle-models.js'), 'utf8'), {window});
 let clock = 0;
 vm.runInNewContext(fs.readFileSync(file, 'utf8'), {window, document, performance:{now:() => clock}});
 const drive = new window.DriveScene({getBoundingClientRect: () => ({width:800, height:400})});
@@ -191,3 +192,32 @@ for (const correct of [true, false]) {
   assert.ok(!drive.arrows.some(arrow => arrow.visible));
 }
 console.log('Early answers, boost timing, pause and resume passed.');
+
+// Swapping cars must preserve the driving pose and release per-car resources.
+const oldPosition = drive.car.position.clone();
+const oldHeading = drive.car.rotation.y;
+for (const [style, body, count] of [['racer',0xe34848,4],['bike',0xf5f7fb,2],['truck',0xe3ad35,4],['racer',0x1477d4,4]]) {
+  let disposed = false;
+  drive.car.userData.shadow.addEventListener('dispose', () => { disposed = true; });
+  drive.setVehicle({style, id:String(body), body});
+  assert.ok(disposed);
+  assert.ok(oldPosition.equals(drive.car.position));
+  assert.equal(drive.car.rotation.y, oldHeading);
+  assert.equal(drive.wheels.length, count);
+  assert.equal(drive.frontPivots.length, count/2);
+  assert.ok(drive.finishes.paint.clearcoat > 0 && drive.finishes.glass.envMap);
+  assert.equal(drive.finishes.paint.color.getHex(), body);
+  assert.equal(drive.exhausts.length, 2);
+  for (const wheel of drive.wheels) {
+    assert.equal(wheel.parent.position.y, wheel.userData.radius);
+  }
+  let meshes = 0;
+  drive.car.traverse(part => {
+    if (!part.isMesh) return;
+    meshes++;
+    part.geometry.computeBoundingSphere();
+    assert.ok(Number.isFinite(part.geometry.boundingSphere.radius));
+  });
+  assert.ok(meshes < 40, 'static parts should share batches');
+}
+console.log('Vehicle geometry, paint, wheel positions and model replacement passed.');

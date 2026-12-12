@@ -38,6 +38,14 @@
       ['idioms', '熟語・連語'],
       ['dialogue', '会話文'],
       ['fill', '空所補充']
+    ],
+    seniorEnglish: [
+      ['mix', '高校英語 総合'],
+      ['words', '英単語'],
+      ['idioms', '英熟語'],
+      ['collocations', 'コロケーション'],
+      ['dialogue', '会話文'],
+      ['fill', '空所補充']
     ]
   };
 
@@ -46,6 +54,7 @@
     topic: $('topicSelect'), stage: $('stageSelect'), grade: $('gradeSelect'), gradeWrap: $('gradeWrap'),
     stageNumber: $('stageNumber'), stageName: $('stageName'), stageBadge: $('stageBadge'), gamePane: $('gamePane'),
     startPanel: $('startPanel'), start: $('startButton'), questionPanel: $('questionPanel'),
+    startTitle: $('startTitle'), startHint: $('startHint'),
     qKind: $('questionKind'), qGrade: $('questionGrade'), qText: $('questionText'), visual: $('questionVisual'),
     choices: [], roadChoices: $('roadChoices'),
     vehicleChoices: $('vehicleChoices'), vehicleProgress: $('vehicleProgress'),
@@ -58,6 +67,7 @@
     progress: $('progressFill'), progressTrack: $('progressTrack'), sound: $('soundButton'),
     speak: $('speakButton'), restart: $('restartButton'), finish: $('finishOverlay'),
     page: document.querySelector('.page'), playAgain: $('playAgain'),
+    englishReport: $('englishReport'),
     finishCorrect: $('finishCorrect'), finishCoins: $('finishCoins'), finishSummary: $('finishSummary'), finishStars: $('finishStars')
   };
 
@@ -129,6 +139,12 @@
     const {subject, topic, stage, grade, sound, vehicleId} = state;
     state = {subject, topic, stage, grade, sound, vehicleId, number:1, question:null, coins:0, streak:0, correct:0, wrong:0, locked:false, speedLevel:0, queuedQuestion:null, mistakes:[], recent:[]};
     updateStage();
+    const senior = state.subject === 'seniorEnglish';
+    el.gamePane.classList.toggle('senior', senior);
+    el.startTitle.textContent = senior ? el.topic.selectedOptions[0].textContent : 'ドライブを はじめよう';
+    el.startHint.textContent = senior
+      ? (state.topic === 'mix' ? '5分野から各2問　全問4択' : '全10問　すべて4択')
+      : '10もんの クイズに ちょうせん！';
     el.finish.hidden = true;
     el.page.inert = false;
     el.startPanel.hidden = false;
@@ -140,7 +156,7 @@
     renderVehicleChoices();
     applySelectedVehicle();
     resetDriveAnimation();
-    if (drive.scene) drive.scene.reset(2, {parked:true});
+    if (drive.scene) drive.scene.reset(senior ? 4 : 2, {parked:true});
     updateDriveReadout(0, 0);
     audio.stop();
     el.feedback.hidden = true;
@@ -166,7 +182,7 @@
       : state.stage === 2
         ? number % 3 === 0
         : number % 2 === 0;
-    const revisit = state.mistakes.length > 0 && number % 4 === 0 && !boss;
+    const revisit = state.subject !== 'seniorEnglish' && state.mistakes.length > 0 && number % 4 === 0 && !boss;
     const q = revisit ? state.mistakes.shift() : window.StudyQuestions.generateQuestion({
       subject:state.subject, topic:state.topic, grade:state.grade, recentIds:state.recent, boss,
       mathLevel: Math.min(window.StudyQuestions.MATH_LEVELS?.length || 8, state.streak + 1)
@@ -187,7 +203,7 @@
     state.question = q;
 
     el.qText.textContent = q.question;
-    el.qKind.textContent = q.levelTag ? `レベル${q.level}：${q.levelTag}` : (q.tag || ({math:'さんすう',kanji:'かんじ',english:'えいご',juniorEnglish:'中学英語'}[state.subject]));
+    el.qKind.textContent = q.levelTag ? `レベル${q.level}：${q.levelTag}` : (q.tag || ({math:'さんすう',kanji:'かんじ',english:'えいご',juniorEnglish:'中学英語',seniorEnglish:'高校英語'}[state.subject]));
     el.qGrade.hidden = !q.gradeTag;
     if (!el.qGrade.hidden) el.qGrade.textContent = q.gradeTag;
     renderChoices(q);
@@ -214,15 +230,16 @@
       el.roadChoices.append(button);
       return button;
     });
-    const isBoss = count > 2;
+    const multiple = count > 2;
+    const isBoss = multiple && state.subject !== 'seniorEnglish';
     if (drive.scene) {
       drive.scene.beginApproach(answerLimitSeconds(q));
       drive.scene.setPaused(!canAnswerNow());
     }
     el.world.classList.toggle('is-boss', isBoss);
     el.bossBadge.hidden = !isBoss;
-    el.worldTip.textContent = isBoss ? 'どの みちに すすむ？' : 'どっちの みちに すすむ？';
-    el.world.setAttribute('aria-label', isBoss ? 'どの みちが せいかいかな？' : 'どちらの みちが せいかいかな？');
+    el.worldTip.textContent = state.subject === 'seniorEnglish' ? '左から 1・2・3・4' : multiple ? 'どの みちに すすむ？' : 'どっちの みちに すすむ？';
+    el.world.setAttribute('aria-label', multiple ? 'どの みちが せいかいかな？' : 'どちらの みちが せいかいかな？');
   }
 
   function updateProgress(completed) {
@@ -401,7 +418,7 @@
     const next = state.queuedQuestion;
     const turnDuration = drive.scene?.startTurn(which, right, {
       speedLevel: state.speedLevel,
-      count: next?.choiceCount ?? next?.choices.length ?? 2,
+      count: next?.choiceCount ?? next?.choices.length ?? (state.subject === 'seniorEnglish' ? 4 : 2),
       feedbackSeconds: FEEDBACK_MS / 1000
     });
     return Math.max(FEEDBACK_MS, (turnDuration ?? 0) * 1000 + 180);
@@ -504,6 +521,7 @@
     el.finishStars.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
     el.finishCoins.textContent = state.coins;
     el.finishCorrect.textContent = state.correct;
+    renderEnglishReport();
     el.finishSummary.textContent = state.correct >= 8 ? 'すごい！ きょうも たくさん まなんだね！' : 'ゴールに とうちゃく！ なんどでも チャレンジしてね。';
     el.finish.hidden = false;
     el.page.inert = true;
@@ -511,6 +529,36 @@
     const key = `manabi-drive-best-${state.subject}`;
     const prev = readLocal(key, 0);
     if (state.coins > prev) saveLocal(key, state.coins);
+  }
+
+  function renderEnglishReport() {
+    const report = el.englishReport;
+    report.replaceChildren();
+    report.hidden = state.subject !== 'seniorEnglish';
+    if (report.hidden) return;
+    const topics = TOPICS.seniorEnglish.filter(([key]) =>
+      key !== 'mix' && (state.topic === 'mix' || state.topic === key));
+    const total = MAX_QUESTIONS / topics.length;
+    for (const [key, label] of topics) {
+      const correct = total - state.mistakes.filter(q => q.topic === key).length;
+      const row = makeNode('div', 'skill-score');
+      const meter = makeNode('meter');
+      meter.max = total;
+      meter.value = correct;
+      meter.setAttribute('aria-label', label);
+      row.append(makeNode('span', '', label), meter, makeNode('strong', '', `${correct} / ${total}`));
+      report.append(row);
+    }
+    if (!state.mistakes.length) return;
+    const review = makeNode('details');
+    review.append(makeNode('summary', '', `間違えた${state.mistakes.length}問を復習する`));
+    for (const q of state.mistakes) {
+      const card = makeNode('article');
+      card.append(makeNode('div', '', q.question), makeNode('strong', '', '正解　' + q.answer),
+        makeNode('p', '', q.explanation));
+      review.append(card);
+    }
+    report.append(review);
   }
 
   function makeNode(tag, className, text) {

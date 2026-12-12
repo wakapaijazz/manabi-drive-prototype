@@ -65,11 +65,13 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8')
   assert.match(questionsText, /MATH_LEVELS/);
   const stylesheet = await offlineFetch('style.css?v=shift', 'style');
   assert.match(await stylesheet.text(), /\.cockpit/);
-  const app = await offlineFetch('app.js?v=shift', 'script');
+  const app = await offlineFetch('app.js?v=sampled', 'script');
   assert.match(await app.text(), /startGame/);
   const geometry = await offlineFetch('road-geometry.js?v=linked', 'script');
   assert.match(await geometry.text(), /sampleLinkedRoute/);
-  const audio = await offlineFetch('drive-audio.js?v=apex', 'script');
+  const recordings = await offlineFetch('audio/recordings.js?v=sampled', 'script');
+  assert.match(await recordings.text(), /window.DriveRecordings/);
+  const audio = await offlineFetch('drive-audio.js?v=sampled', 'script');
   assert.match(await audio.text(), /class DriveAudio/);
   const page = await offlineFetch('?offline-test', 'document', 'navigate');
   assert.match(await page.text(), /まなびドライブ/);

@@ -142,7 +142,7 @@
     resetDriveAnimation();
     if (drive.scene) drive.scene.reset(2, {parked:true});
     updateDriveReadout(0, 0);
-    audio.update(0, 0, false);
+    audio.stop();
     el.feedback.hidden = true;
     updateHud();
   }
@@ -153,7 +153,7 @@
     el.startPanel.hidden = true;
     el.questionPanel.hidden = el.roadChoices.hidden = false;
     el.answerTimer.hidden = el.worldTip.hidden = false;
-    if (state.sound) audio.unlock();
+    if (state.sound) audio.start();
     nextQuestion();
     el.qText.focus({preventScroll:true});
     el.roadChoices.scrollIntoView({block:'nearest', behavior:'instant'});
@@ -249,7 +249,7 @@
       state.streak++;
       state.coins += 10 + (state.streak % 3 === 0 ? 5 : 0);
       advanceVehicleProgression();
-      audio.feedback(true);
+      audio.feedback(true, state.streak);
     } else {
       state.wrong++;
       state.streak = 0;
@@ -322,7 +322,7 @@
     if (drive.scene && session === 'running') {
       drive.scene.setPaused(state.locked ? document.visibilityState === 'hidden' : !canAnswerNow());
     }
-    if (document.visibilityState === 'hidden') audio.update(0, 0, false);
+    if (document.visibilityState === 'hidden') audio.stop();
   }
 
   function timeoutQuestion() {
@@ -476,10 +476,8 @@
     drive.lastTime = now;
     drive.scene.update(dt, now / 1000);
     const active = session === 'running' && document.visibilityState !== 'hidden' && drive.scene.pausedAt === null;
-    const speed = active ? drive.scene.travelSpeed : 0;
-    const boost = active ? drive.scene.boost : 0;
     updateDriveReadout(drive.scene.travelSpeed, drive.scene.boost);
-    audio.update(speed, boost, active, selectedVehicle().style);
+    audio.update(drive.scene, active);
     window.requestAnimationFrame(renderDriveFrame);
   }
 
@@ -501,7 +499,7 @@
   function showFinish() {
     session = 'finished';
     if (drive.scene) drive.scene.setPaused(true);
-    audio.update(0, 0, false);
+    audio.finish();
     const stars = state.correct >= 9 ? 3 : state.correct >= 6 ? 2 : 1;
     el.finishStars.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
     el.finishCoins.textContent = state.coins;

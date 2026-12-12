@@ -1,7 +1,8 @@
-const CACHE = 'manabi-drive-v22-shift';
+const CACHE = 'manabi-drive-v23-sampled';
 const RESOURCES = [
-  './', './index.html', './style.css?v=shift', './questions.js?v=stages5', './app.js?v=shift',
-  './vendor/three.min.js', './road-geometry.js?v=linked', './drive-3d.js?v=shift', './drive-audio.js?v=apex',
+  './', './index.html', './style.css?v=shift', './questions.js?v=stages5', './app.js?v=sampled',
+  './vendor/three.min.js', './road-geometry.js?v=linked', './drive-3d.js?v=shift',
+  './audio/recordings.js?v=sampled', './drive-audio.js?v=sampled',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 self.addEventListener('install', (event) => {

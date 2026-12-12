@@ -1,7 +1,7 @@
-const CACHE = 'manabi-drive-v24-gt';
+const CACHE = 'manabi-drive-v25-orbit';
 const RESOURCES = [
-  './', './index.html', './style.css?v=gt', './questions.js?v=gt', './app.js?v=gt',
-  './vendor/three.min.js', './road-geometry.js?v=linked', './vehicle-models.js?v=gt', './drive-3d.js?v=gt',
+  './', './index.html', './style.css?v=orbit', './questions.js?v=gt', './app.js?v=orbit',
+  './vendor/three.min.js', './road-geometry.js?v=linked', './vehicle-models.js?v=gt', './drive-3d.js?v=orbit',
   './audio/recordings.js?v=sampled', './drive-audio.js?v=sampled',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];

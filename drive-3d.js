@@ -6,6 +6,7 @@
   const G = root.RoadGeometry;
   const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
   const damp = (speed, dt) => 1 - Math.exp(-speed * dt);
+  const mix = (from, to, t) => from + (to - from) * t;
   const BASE_FOV = 54;
   const LAUNCH_TIME = .9;
   const speedForLevel = level => (28 + 18 * level) / 3.6;
@@ -122,9 +123,6 @@
       this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, .1, 400);
       this.camera.up.set(0, 1, 0);
       this.lookTarget = new THREE.Vector3();
-      this.forward = new THREE.Vector3(0, 0, 1);
-      this.followPosition = new THREE.Vector3();
-      this.followTarget = new THREE.Vector3();
       this.carMovement = new THREE.Vector3();
       this.reducedMotion = root.matchMedia?.('(prefers-reduced-motion: reduce)');
       this.stage = 1;
@@ -507,6 +505,7 @@
       if (position) this.car.position.copy(position);
       if (rotation) this.car.rotation.copy(rotation);
       if (chassisRotation) this.chassis.rotation.copy(chassisRotation);
+      if (this.showcase) this.frameShowcase();
       if (this.pausedAt != null) this.render();
     }
 
@@ -718,6 +717,7 @@
       this.renderer.setSize(width, height, false);
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
+      if (this.showcase) this.frameShowcase();
       if (this.pausedAt != null) this.render();
     }
 
@@ -808,7 +808,7 @@
       return section;
     }
 
-    reset(count, {approachSeconds = 10, parked = false} = {}) {
+    reset(count, {approachSeconds = 10, parked = false, showcase = false} = {}) {
       for (const section of this.sections) this.disposeSection(section);
       this.sections = [];
       this.nextSection = null;
@@ -831,19 +831,21 @@
       this.pitch = {value:0, velocity:0};
       this.steer = this.acceleration = this.slip = this.odometer = 0;
       this.materials.road.map.offset.y = 0;
+      this.showcase = this.launchView = null;
       this.phase = 'parked';
       this.beginApproach(approachSeconds);
       if (parked) {
         this.phase = 'parked';
         this.pausedAt = this.phaseStartedAt;
       }
-      this.forward.set(0, 0, 1);
-      this.camera.fov = BASE_FOV;
-      this.camera.updateProjectionMatrix();
-      this.camera.up.set(0, 1, 0);
-      this.camera.position.set(0, this.stage === 3 ? 4.15 : 3.7, this.car.position.z - 8.8);
-      this.lookTarget.set(0, .7, this.car.position.z + 11);
-      this.camera.lookAt(this.lookTarget);
+      this.view = {heading:0, radius:8.8, height:this.stage === 3 ? 4.15 : 3.7,
+        focus:.8, fov:BASE_FOV, pan:0, lower:.32, roll:0};
+      if (showcase && parked) {
+        this.showcase = {angle:.64, elapsed:0, frameTime:0, manual:false};
+        this.frameShowcase();
+      } else {
+        this.composeCamera(this.view);
+      }
       this.lastCarPosition = this.car.position.clone();
       this.render();
     }
@@ -854,6 +856,10 @@
     }
 
     beginApproach(seconds) {
+      if (this.showcase) {
+        this.launchView = this.reducedMotion?.matches ? null : {...this.showcase.pose, elapsed:0};
+        this.showcase = null;
+      }
       const fromLink = this.phase === 'link';
       this.phase = 'approach';
       this.phaseStartedAt = fromLink ? this.lastMotionTime : performance.now();
@@ -906,6 +912,8 @@
       this.turnDuration = this.plan.duration;
       this.phaseStartedAt = now;
       this.turnCorrect = correct;
+      this.featureCar = correct && !!next.featureCar;
+      this.shotSide = Math.sign(this.route.points.at(-1).x) || 1;
       this.placeArrows();
       this.phase = 'turn';
       // Leave room to keep driving while the answer explanation is visible.
@@ -930,7 +938,6 @@
       const b = G.pointAtDistance(this.route, distance + 2);
       this.car.position.set(this.section.x + point.x, 0, this.section.z + point.z + Math.max(0, distance - this.route.length));
       this.car.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-      this.forward.set(Math.sin(this.car.rotation.y), 0, Math.cos(this.car.rotation.y));
       const boostTime = (seconds - this.plan.apexTime) / this.plan.exitTime;
       this.boost = this.turnCorrect ? smooth(boostTime * 5) * smooth((1 - boostTime) * 2.5) : 0;
       if (seconds >= this.turnDuration) {
@@ -973,44 +980,125 @@
       this.odometer += distance;
     }
 
-    followCar(dt, reduced) {
-      const speed = clamp(this.pace / cruise(10), 0, 1);
-      const action = reduced ? 0 : 1;
-      const kick = this.boost * action;
-      const fork = this.phase === 'approach' ? 1 - smooth((this.section.z - this.car.position.z - 20) / 65) : 0;
-      let lift = fork;
-      let lookX = this.forward.x, lookZ = this.forward.z;
-      if (this.phase === 'turn') {
-        const ahead = G.pointAtDistance(this.route, this.routeDistance + 13 + speed * 6);
-        const dx = ahead.x + this.section.x - this.car.position.x;
-        const dz = ahead.z + this.section.z - this.car.position.z;
-        const length = Math.hypot(dx, dz) || 1;
-        lookX += (dx / length - lookX) * .58;
-        lookZ += (dz / length - lookZ) * .58;
-        lift = 1 - smooth((this.car.position.z - this.section.z - 5) / 36);
-        lift *= 1 - smooth((this.section.z - this.car.position.z - 20) / 65);
-      }
-      const tracking = (this.stage === 3 ? .45 : 0) + lift * (this.section.road.count > 2 ? 1.25 : .92);
-      const shake = Math.sin(this.odometer * .53) + .55 * Math.sin(this.odometer * .91);
-      const lag = this.acceleration * action;
-      const gap = 8.8 + tracking * .56 + .44 * lag + kick * .42;
-      const desired = this.followPosition.copy(this.car.position).addScaledVector(this.forward, -gap);
-      desired.y = 3.7 + tracking - action * (.72 * speed + .25 * kick - shake * .019 * speed * speed);
-      this.camera.position.add(this.carMovement).lerp(desired, damp(8.2, dt));
-      const ahead = 11 + 2 * speed;
-      const target = this.followTarget.set(this.car.position.x + lookX * ahead, .7 - tracking * .56, this.car.position.z + lookZ * ahead);
-      this.lookTarget.add(this.carMovement).lerp(target, damp(10, dt));
-      this.camera.up.set(action * this.steer * .035, 1, 0).normalize();
-      const lens = BASE_FOV + action * (speed * speed * 9 + kick * 8 + lag * 2);
-      this.camera.fov += (lens - this.camera.fov) * damp(6.5, dt);
+    // A polar boom keeps a fixed distance even when sweeping around the car.
+    // Frame the body in screen space, independently of the road's vanishing point.
+    composeCamera(view) {
+      const {heading, radius, height, focus, fov, pan, lower, roll} = view;
+      const eye = this.camera.position;
+      eye.set(this.car.position.x - Math.sin(heading) * radius, height,
+              this.car.position.z - Math.cos(heading) * radius);
+      const halfLens = fov * Math.PI / 360;
+      const pitch = Math.atan2(height - focus, radius * Math.cos(pan)) - Math.atan(lower * Math.tan(halfLens));
+      this.lookTarget.set(eye.x + Math.sin(heading + pan), eye.y - Math.tan(pitch), eye.z + Math.cos(heading + pan));
+      this.camera.up.set(roll, 1, 0).normalize();
+      this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.lookTarget);
     }
 
+    frameShowcase() {
+      const bike = this.vehicle.style === 'bike', truck = this.vehicle.style === 'truck';
+      const angle = this.showcase.angle;
+      const narrow = Math.max(0, 1.65 - this.camera.aspect);
+      this.showcase.pose = {
+        heading:-angle, radius:(bike ? 6.03 : truck ? 7.05 : 6.58) + 2.3 * narrow,
+        height:(bike ? 1.93 : truck ? 2.48 : 2.12) + .16 * Math.cos(angle * 2),
+        focus:bike ? 1.13 : truck ? 1.06 : .83,
+        fov:bike ? 34 : truck ? 36 : 33, lower:0, pan:0, roll:0
+      };
+      this.composeCamera(this.showcase.pose);
+    }
+
+    rotateShowcase(radians) {
+      if (!this.showcase) return;
+      this.showcase.manual = true;
+      this.showcase.angle = clamp(this.showcase.angle + radians, -1.38, 1.38);
+      this.frameShowcase();
+      this.render();
+    }
+
+    followCar(dt, reduced) {
+      const speed = clamp(this.pace / cruise(10), 0, 1);
+      const bike = this.vehicle.style === 'bike', truck = this.vehicle.style === 'truck';
+      const kick = reduced ? 0 : this.boost;
+      const gap = this.section.z - this.car.position.z;
+      const multi = this.section.road.count > 2;
+      const entering = this.phase === 'approach' || this.phase === 'turn';
+      const lift = entering ? (1 - smooth((gap - 15) / 56)) * smooth((gap + 27) / 27) : 0;
+      let sweep = 0, lead = 0;
+      if (this.phase === 'turn') {
+        const ahead = G.pointAtDistance(this.route, this.routeDistance + 13 + speed * 6);
+        const dx = ahead.x + this.section.x - this.car.position.x;
+        const dz = ahead.z + this.section.z - this.car.position.z;
+        if (dz > .01) lead = Math.atan2(dx, dz) - this.car.rotation.y;
+
+        // Wait until the fork is under the car. The side view peaks at the
+        // boost arrows and opens back out as the car pulls away.
+        const sinceApex = (this.lastMotionTime - this.phaseStartedAt) / 1000 - this.plan.apexTime;
+        const reveal = smooth((4 - gap) / (multi ? 33 : 23));
+        const exit = Math.min(this.turnDuration - this.plan.apexTime, this.featureCar ? 1.67 : .98);
+        const hold = this.featureCar ? .25 : .06;
+        const release = (sinceApex / exit - hold) / (1 - hold);
+        if (!reduced) sweep = reveal * (1 - smooth(release));
+      }
+
+      const view = this.view;
+      const track = damp(6.4, dt);
+      const pull = kick * (1 - sweep);
+      const elevation = lift * (multi ? 2.16 : 1.74) + (this.stage === 3 ? .39 : 0);
+      const vibration = reduced ? 0 : .013 * speed * speed * (Math.sin(this.odometer * .53) + .55 * Math.sin(this.odometer * .91));
+      const radius = (bike ? 6.94 : truck ? 7.84 : 7.26) + .46 * speed + 1.72 * lift + .98 * pull;
+      const height = 2.93 + elevation - .51 * speed - .18 * pull;
+      const orbit = (this.shotSide || 1) * sweep * (this.featureCar ? .95 : .56);
+      const close = this.featureCar ? 1 : .85;
+      const lens = 48 + 9 * speed * speed + 5 * lift + 8 * pull;
+      // Tall canvases have less room beside the rear wing. Centre the shot
+      // before pulling the camera back, so all four wheels stay in frame.
+      const narrow = clamp((2.35 - this.camera.aspect) / .8, 0, 1);
+      const margin = narrow * .53 + 4 * Math.max(0, 1.54 - this.camera.aspect);
+      const offset = clamp(lead * .3 * (1 - sweep) + orbit * .15 * (1 - narrow), -.14, .14);
+
+      view.heading = mix(view.heading, this.car.rotation.y - orbit, damp(6.5,dt));
+      view.pan = mix(view.pan, reduced ? 0 : offset, damp(8,dt));
+      const closeRadius = bike ? 5.73 : truck ? 6.96 : 6.42;
+      view.radius = mix(view.radius, mix(radius, closeRadius + margin, sweep), track);
+      view.height = mix(view.height, mix(height, truck ? 1.99 : 1.54, sweep), track);
+      view.focus = mix(view.focus, bike ? 1.18 : truck ? 1.07 : .82, track);
+      view.fov = mix(view.fov, mix(lens, bike || truck ? 39 : 36, sweep * close), track);
+      view.lower = mix(view.lower, mix(bike || truck ? .25 : .31, .03, sweep), track);
+      view.roll = reduced ? 0 : this.steer * .032;
+
+      if (this.launchView) {
+        const start = this.launchView;
+        start.elapsed += dt;
+        const progress = smooth(start.elapsed / 1.48);
+        const shot = {};
+        for (const key of Object.keys(view)) shot[key] = mix(start[key], view[key], progress);
+        this.composeCamera(shot);
+        if (progress === 1) this.launchView = null;
+      } else {
+        view.height += vibration * track;
+        this.composeCamera(view);
+      }
+    }
+
     update(dt, time) {
       this.resize();
-      if (this.pausedAt !== null) return;
       const reduced = this.reducedMotion?.matches;
+      if (this.showcase) {
+        const shot = this.showcase;
+        if (reduced || shot.manual || document.visibilityState === 'hidden') return;
+        // Only the camera moves before Start. The engine, clock and road stay parked.
+        shot.frameTime += dt;
+        if (shot.frameTime < 1/30) return;
+        shot.elapsed += shot.frameTime;
+        shot.frameTime = 0;
+        shot.angle = .64 + .31 * Math.sin(shot.elapsed * .29);
+        this.frameShowcase();
+        this.render();
+        return;
+      }
+      if (this.pausedAt !== null) return;
       const previousHeading = this.car.rotation.y;
       const previousPace = this.pace;
       const now = performance.now();

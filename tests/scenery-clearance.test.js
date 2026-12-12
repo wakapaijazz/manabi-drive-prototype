@@ -221,3 +221,69 @@ for (const [style, body, count] of [['racer',0xe34848,4],['bike',0xf5f7fb,2],['t
   assert.ok(meshes < 40, 'static parts should share batches');
 }
 console.log('Vehicle geometry, paint, wheel positions and model replacement passed.');
+
+// Check the actual body and wheel vertices, excluding translucent glow and shadow planes.
+function checkFraming() {
+  drive.camera.updateMatrixWorld(true);
+  drive.car.updateMatrixWorld(true);
+  const transform = new THREE.Matrix4(), point = new THREE.Vector3();
+  let extent = 0;
+  drive.axle.traverseVisible(part => {
+    if (!part.isMesh || part.material.transparent) return;
+    transform.multiplyMatrices(drive.camera.projectionMatrix, drive.camera.matrixWorldInverse)
+      .multiply(part.matrixWorld);
+    const positions = part.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(transform);
+      extent = Math.max(extent, Math.abs(point.x), Math.abs(point.y));
+    }
+  });
+  assert.ok(extent > 0 && extent < 1, drive.vehicle.style + ' leaves the frame in ' + drive.phase);
+}
+
+drive.canvas.getBoundingClientRect = () => ({width:300, height:188});
+drive.resize();
+for (const [style, exits, choice, featureCar] of [
+  ['racer', 2, 0, false], ['racer', 2, 1, false], ['bike', 3, 1, true], ['truck', 4, 3, true]
+]) {
+  drive.setVehicle({style, id:style});
+  drive.reset(exits, {parked:true, showcase:true});
+  const parked = drive.car.position.clone(), initial = drive.camera.position.clone();
+  frame(64);
+  assert.ok(!initial.equals(drive.camera.position));
+  for (const angle of [-1.38, -.6, 0, .6, 1.38]) {
+    drive.rotateShowcase(angle - drive.showcase.angle);
+    checkFraming();
+  }
+  const manual = drive.camera.position.clone();
+  frame(64);
+  assert.ok(parked.equals(drive.car.position) && drive.pace === 0);
+  assert.ok(manual.equals(drive.camera.position), 'manual framing holds until launch');
+  drive.beginApproach(15);
+  frame();
+  assert.ok(manual.distanceTo(drive.camera.position) < .02, 'launch starts at the selected angle');
+  for (let i = 0; i < 125; i++) frame();
+  assert.ok(Math.abs(drive.camera.position.x - drive.car.position.x) < .01, 'centre on the fork');
+  const duration = drive.startTurn(choice, true, {count:exits, featureCar});
+  let maxAngle = 0;
+  for (let ms = 0; ms < duration * 1000; ms += 16) {
+    frame();
+    if (ms % 160 === 0) checkFraming();
+    const angle = (drive.car.rotation.y - drive.view.heading) * (choice === 0 ? 1 : -1);
+    maxAngle = Math.max(maxAngle, exits === 3 ? Math.abs(angle) : angle);
+  }
+  assert.ok(maxAngle > (featureCar ? .8 : .4), 'reveal the side of the vehicle on the chosen route');
+}
+drive.reducedMotion = {matches:true};
+drive.reset(3, {parked:true, showcase:true});
+const fixed = drive.camera.position.clone();
+frame(64);
+assert.ok(fixed.equals(drive.camera.position));
+drive.beginApproach(10);
+for (let i = 0; i < 100; i++) frame();
+const straight = drive.startTurn(1, true, {featureCar:true});
+for (let ms = 0; ms < straight * 1000; ms += 16) {
+  frame();
+  assert.ok(Math.abs(drive.camera.position.x - drive.car.position.x) < .01);
+}
+console.log('Parked orbit, launch, cornering, narrow-screen framing and reduced motion passed.');

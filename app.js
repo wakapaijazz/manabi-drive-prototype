@@ -60,6 +60,7 @@
     vehicleChoices: $('vehicleChoices'), vehicleProgress: $('vehicleProgress'),
     settingsToggle: $('settingsToggle'),
     world: $('world'), canvas: $('driveCanvas'), bossBadge: $('bossBadge'), worldTip: $('worldTip'),
+    carCaption: $('carCaption'), carName: $('carName'),
     speed: $('speedValue'), speedometer: $('speedometer'), boostLabel: $('boostLabel'),
     answerTimer: $('answerTimer'), answerTime: $('answerTime'), answerTimerFill: $('answerTimerFill'),
     feedback: $('feedback'), fIcon: $('feedbackIcon'), fTitle: $('feedbackTitle'), fText: $('feedbackText'),
@@ -150,13 +151,19 @@
     el.startPanel.hidden = false;
     el.questionPanel.hidden = el.roadChoices.hidden = true;
     el.answerTimer.hidden = el.worldTip.hidden = el.bossBadge.hidden = true;
-    el.world.setAttribute('aria-label', 'スタートまえの コース');
+    swipeStart = null;
+    el.carCaption.hidden = !drive.scene;
+    el.speedometer.hidden = true;
+    el.world.tabIndex = drive.scene ? 0 : -1;
+    el.world.setAttribute('aria-label', drive.scene
+      ? 'スタートまえの コース。左右の矢印キーで車を見る角度を変えられます'
+      : 'スタートまえの コース');
     el.choices = [];
     el.roadChoices.replaceChildren();
     renderVehicleChoices();
     applySelectedVehicle();
     resetDriveAnimation();
-    if (drive.scene) drive.scene.reset(senior ? 4 : 2, {parked:true});
+    if (drive.scene) drive.scene.reset(senior ? 4 : 2, {parked:true, showcase:true});
     updateDriveReadout(0, 0);
     audio.stop();
     el.feedback.hidden = true;
@@ -166,6 +173,10 @@
   function startGame() {
     if (session !== 'ready') return;
     session = 'running';
+    swipeStart = null;
+    el.world.tabIndex = -1;
+    el.carCaption.hidden = true;
+    el.speedometer.hidden = !drive.scene;
     el.startPanel.hidden = true;
     el.questionPanel.hidden = el.roadChoices.hidden = false;
     el.answerTimer.hidden = el.worldTip.hidden = false;
@@ -418,6 +429,7 @@
     const next = state.queuedQuestion;
     const turnDuration = drive.scene?.startTurn(which, right, {
       speedLevel: state.speedLevel,
+      featureCar: right && (state.streak % 3 === 0 || state.number === MAX_QUESTIONS),
       count: next?.choiceCount ?? next?.choices.length ?? (state.subject === 'seniorEnglish' ? 4 : 2),
       feedbackSeconds: FEEDBACK_MS / 1000
     });
@@ -448,6 +460,7 @@
   }
 
   function applySelectedVehicle() {
+    el.carName.textContent = selectedVehicle().name;
     if (drive.scene) drive.scene.setVehicle(selectedVehicle());
   }
 
@@ -491,7 +504,9 @@
   function renderDriveFrame(now) {
     const dt = Math.min(.25, Math.max(0, (now - drive.lastTime) / 1000));
     drive.lastTime = now;
-    drive.scene.update(dt, now / 1000);
+    if (session !== 'ready' || !('IntersectionObserver' in window) || visiblePlayAreas.has(el.world)) {
+      drive.scene.update(dt, now / 1000);
+    }
     const active = session === 'running' && document.visibilityState !== 'hidden' && drive.scene.pausedAt === null;
     updateDriveReadout(drive.scene.travelSpeed, drive.scene.boost);
     audio.update(drive.scene, active);
@@ -716,15 +731,34 @@
       event.preventDefault(); advance();
     }
   });
+  el.world.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!drive.scene?.showcase || !['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    drive.scene.rotateShowcase(event.key === 'ArrowLeft' ? -.16 : .16);
+  });
   el.world.addEventListener('pointerdown', (event) => {
+    if (drive.scene?.showcase && event.isPrimary && event.button === 0) {
+      el.world.setPointerCapture(event.pointerId);
+      swipeStart = {x:event.clientX, pointerId:event.pointerId, inspecting:true};
+      return;
+    }
     if (event.pointerType === 'mouse' || event.target.closest('button')) {
       swipeStart = null;
       return;
     }
     swipeStart = {x:event.clientX, y:event.clientY, pointerId:event.pointerId};
   }, {passive:true});
+  el.world.addEventListener('pointermove', event => {
+    if (!swipeStart?.inspecting || swipeStart.pointerId !== event.pointerId) return;
+    const dx = event.clientX - swipeStart.x;
+    if (!dx) return;
+    drive.scene.rotateShowcase(dx * 3.6 / el.world.clientWidth);
+    swipeStart.x = event.clientX;
+  }, {passive:true});
   el.world.addEventListener('pointerup', (event) => {
     if (!swipeStart || event.pointerId !== swipeStart.pointerId) return;
+    if (swipeStart.inspecting) { swipeStart = null; return; }
     const dx = event.clientX - swipeStart.x;
     const dy = event.clientY - swipeStart.y;
     if (Math.abs(dx)>55 && Math.abs(dx)>Math.abs(dy)*1.7) {

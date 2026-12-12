@@ -299,6 +299,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #faf6cb; outline
 
 .world {
   position: relative;
+  container-type: inline-size;
   height: clamp(220px, min(32vw, calc(100svh - 415px)), 445px);
   overflow: hidden;
   isolation: isolate;
@@ -308,6 +309,16 @@ button:focus-visible, select:focus-visible { outline: 3px solid #faf6cb; outline
 .world.stage-2 { background: linear-gradient(#e89e6e 0 52%, #52775b 52%); }
 .world.stage-3 { background: linear-gradient(#233854 0 52%, #2d4a58 52%); }
 .drive-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+.world:has(.car-caption:not([hidden])) { cursor: grab; user-select: none; }
+.world:has(.car-caption:not([hidden])):active { cursor: grabbing; }
+.world:focus-visible { outline: 3px solid var(--lime); outline-offset: -3px; }
+.car-caption {
+  position: absolute; z-index: 2; left: 14px; bottom: 14px; display: grid; gap: 1px;
+  padding: 7px 13px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
+  background: #0c1625d9; pointer-events: none; font-size: .95rem;
+}
+.car-caption > span { color: #cedcf0; font-size: .78rem; }
+.car-caption span span { color: var(--accent); }
 .drive-fallback { position: absolute; inset: 40% 8% auto; padding: 12px; border-radius: 8px; background: #101825; text-align: center; font-weight: 750; }
 .world::before, .world::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
 .world::before { z-index: 1; background: radial-gradient(ellipse at 50% 80%, #ddffb477, transparent 54%); opacity: 0; }
@@ -350,6 +361,16 @@ button:focus-visible, select:focus-visible { outline: 3px solid #faf6cb; outline
 .speedometer strong { font-size: 1.18rem; }
 #boostLabel { display: block; margin-bottom: 2px; color: #a8f6ff; letter-spacing: .12em; }
 .world.is-boosting .speedometer { border-color: #9be9ff; }
+
+/* Leave the lower corners clear for the wheels during the close-up. */
+@container (max-width: 640px) {
+  .car-caption, .world-tip { top: 6px; bottom: auto; left: 6px; }
+  .car-caption { padding: 3px 7px; font-size: .78rem; }
+  .car-caption > span { font-size: .66rem; }
+  .world.is-boss:not(.is-driving) .world-tip,
+  .world.is-driving .boss-badge, .world.is-driving .answer-timer { visibility: hidden; }
+  .world.is-driving .speedometer { top: 6px; bottom: auto; }
+}
 
 .road-choices {
   display: grid;
@@ -548,7 +569,6 @@ kbd {
   .answer-timer { top: 6px; right: 6px; min-width: 68px; }
   .timer-label strong { font-size: 1.2rem; }
   .boss-badge { top: 6px; left: 6px; }
-  .world-tip { left: 6px; bottom: 6px; }
   .speedometer { right: 6px; bottom: 6px; }
   .road-choices { gap: 5px; padding: 6px; }
   .road-choice { min-height: 58px; padding: 5px 6px 6px; }

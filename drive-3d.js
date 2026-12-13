@@ -355,7 +355,7 @@
         mountain.position.set(x, y, z);
         group.add(mountain);
       };
-      if (this.stage !== 3) this.createTrees(section, material(0xffffff));
+      if (this.stage === 1) this.createTrees(section, material(0xffffff));
       const postBases = [], reflectors = [];
       // All foreground props terminate before the existing junction boundary starts to curve.
       for (let z = entryZ + 4; z <= -19; z += 6.6) {
@@ -369,7 +369,7 @@
       boxInstances(reflectors, basic(this.stage === 3 ? 0x8edcff : 0xffc879), -19.106, 6.6);
 
       if (this.stage === 1) {
-        const mountain = material(0x5d8e9a);
+        const mountain = material(0x527f87);
         const snow = material(0xd9edf0);
         addMountain(-123, 17, 78, 37, 40, mountain);
         addMountain(129, 20, 78, 38, 46, mountain);
@@ -387,6 +387,36 @@
         }
         boxInstances(meadow, material(0x617e42), -22, 1);
         boxInstances(rocks, material(0x758c78), -22, 1);
+        // Meadow flowers and timber fences give the foreground depth as it passes.
+        const flowers = [], fencePosts = [], fenceRails = [];
+        for (let z = entryZ + 5; z < -26; z += 5) {
+          for (const side of [-1, 1]) {
+            const x = side * 12.5;
+            fencePosts.push([x, .55, z, .16, 1.1, .16]);
+            fenceRails.push([x, .72, z + 2.5, .12, .12, 5.05]);
+            for (let k = 0; k < 3; k++) {
+              flowers.push([side * (15 + (Math.abs(z * 3 + k * 7) % 20)), .19,
+                z + k * 1.3, .22, .35 + .1 * k, .22]);
+            }
+          }
+        }
+        const timber = material(0x9b7652);
+        boxInstances(fencePosts, timber, -26, 5);
+        boxInstances(fenceRails, timber, -23.5, 5);
+        boxInstances(flowers, material(0xf5c56a), -23, 5);
+        // Wind turbines sit beyond the branches, in the mountain valley.
+        const mast = material(0xdce8e5), blade = material(0xf2f3df);
+        for (const [x,z,h] of [[-103,68,25],[112,74,31],[-150,88,34]]) {
+          addCylinder(.42, h, x, h/2, z, mast);
+          const hub = addBox(1.8, 1.8, 1.8, x, h, z, blade);
+          for (let arm = 0; arm < 3; arm++) {
+            const rotor = addBox(.7, 9, .3, x, h, z - 1, blade);
+            const angle = arm * Math.PI * 2 / 3;
+            rotor.rotation.z = angle;
+            rotor.position.x -= Math.sin(angle) * 4.8;
+            rotor.position.y += Math.cos(angle) * 4.8;
+          }
+        }
         return;
       }
 
@@ -419,6 +449,40 @@
         }
         boxInstances(glassWindows, basic(0x3e536e), -34, 20);
         boxInstances(litWindows, basic(0xffcf9c), -34, 20);
+        // Sidewalks, storefront awnings and illuminated signs distinguish the city.
+        const pavement = [], awnings = [], signs = [], planters = [];
+        for (let z = entryZ + 8; z < -38; z += 20) {
+          for (const side of [-1, 1]) {
+            pavement.push([side * 12, .08, z, 4.2, .16, 19.8]);
+            awnings.push([side * 16, 3.5, z, 2.1, .3, 6]);
+            signs.push([side * 15.4, 4.3, z, .12, .8, 3.5]);
+            planters.push([side * 10.2, .38, z + 5, 1, .76, 1.2]);
+          }
+        }
+        boxInstances(pavement, material(0x948982), -28, 20);
+        boxInstances(awnings, material(0x9c4d42), -38, 20);
+        boxInstances(signs, basic(0xffd28d), -38, 20);
+        boxInstances(planters, material(0x6d795a), -33, 20);
+        const streetTrees = [];
+        for (let z = entryZ + 14; z < -31; z += 20) {
+          for (const side of [-1, 1]) streetTrees.push([side * 10.5, z]);
+        }
+        const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.16, .24, 2.9, 7),
+          material(0x72574d), streetTrees.length);
+        const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.45, 1),
+          material(0x73865b), streetTrees.length);
+        const treePose = new THREE.Object3D();
+        for (const [index, [x,z]] of streetTrees.entries()) {
+          treePose.position.set(x, 1.45, z);
+          treePose.updateMatrix();
+          trunk.setMatrixAt(index, treePose.matrix);
+          treePose.position.y = 3.4;
+          treePose.updateMatrix();
+          crown.setMatrixAt(index, treePose.matrix);
+        }
+        group.add(trunk, crown);
+        stream(section, trunk, -31, 20);
+        stream(section, crown, -31, 20);
         // 街灯は分岐前の直線区間だけに置き、曲がった先の走行ラインには入れない。
         for (let z = entryZ + 6; z < -23; z += 22) {
           for (const x of [-9.2, 9.2]) {
@@ -476,6 +540,30 @@
       }
       boxInstances(nightBlocks, nightBuilding, -22, 1);
       boxInstances(nightWindows, cityLight, -26.52, 1);
+      // Light strips and tall roadside lamps reinforce the elevated night route.
+      const strips = [], lamps = [], lampsGlow = [];
+      for (let z = entryZ + 8; z < -30; z += 18) {
+        for (const side of [-1, 1]) {
+          strips.push([side * 6.45, .65, z, .09, .12, 10]);
+          lamps.push([side * 7.2, 3.1, z, .16, 6.2, .16]);
+          lampsGlow.push([side * 7.2, 6.2, z, .42, .18, 1.4]);
+        }
+      }
+      boxInstances(strips, basic(0x55b8ed), -25, 18);
+      boxInstances(lamps, material(0x71859a), -30, 18);
+      boxInstances(lampsGlow, basic(0xb9eaff), -30, 18);
+      const towers = [], towerWindows = [];
+      for (let i = 0; i < 20; i++) {
+        const side = i % 2 ? 1 : -1;
+        const x = side * (125 + (i % 5) * 13), z = -5 + (i % 7) * 14;
+        const height = 24 + (i % 4) * 8;
+        towers.push([x, height / 2 - 22, z, 10, height, 10]);
+        for (let row = 0; row < Math.floor(height / 4); row++) {
+          towerWindows.push([x, -19 + row * 4, z - 5.1, 7, .45, .1]);
+        }
+      }
+      boxInstances(towers, material(0x26364d));
+      boxInstances(towerWindows, basic(0x79a4bd));
       addMountain(-141, -1, 73, 45, 35, mountain);
       addMountain(147, -1, 68, 50, 42, mountain);
       return concreteDark;
@@ -832,6 +920,7 @@
       this.steer = this.acceleration = this.slip = this.odometer = 0;
       this.materials.road.map.offset.y = 0;
       this.showcase = this.launchView = null;
+      this.cameraSequence = 0;
       this.phase = 'parked';
       this.beginApproach(approachSeconds);
       if (parked) {
@@ -914,6 +1003,8 @@
       this.turnCorrect = correct;
       this.featureCar = correct && !!next.featureCar;
       this.shotSide = Math.sign(this.route.points.at(-1).x) || 1;
+      // Cycle through different views without repeating the same shot twice.
+      this.cameraShot = this.cameraSequence++ % 4;
       this.placeArrows();
       this.phase = 'turn';
       // Leave room to keep driving while the answer explanation is visible.
@@ -1049,7 +1140,9 @@
       const vibration = reduced ? 0 : .013 * speed * speed * (Math.sin(this.odometer * .53) + .55 * Math.sin(this.odometer * .91));
       const radius = (bike ? 6.94 : truck ? 7.84 : 7.26) + .46 * speed + 1.72 * lift + .98 * pull;
       const height = 2.93 + elevation - .51 * speed - .18 * pull;
-      const orbit = (this.shotSide || 1) * sweep * (this.featureCar ? .95 : .56);
+      const shot = this.cameraShot || 0;
+      const direction = shot === 1 ? -1 : 1;
+      const orbit = (this.shotSide || 1) * direction * sweep * (this.featureCar ? .95 : shot === 2 ? .42 : .56);
       const close = this.featureCar ? 1 : .85;
       const lens = 48 + 9 * speed * speed + 5 * lift + 8 * pull;
       // Tall canvases have less room beside the rear wing. Centre the shot
@@ -1060,9 +1153,9 @@
 
       view.heading = mix(view.heading, this.car.rotation.y - orbit, damp(6.5,dt));
       view.pan = mix(view.pan, reduced ? 0 : offset, damp(8,dt));
-      const closeRadius = bike ? 5.73 : truck ? 6.96 : 6.42;
+      const closeRadius = (bike ? 5.73 : truck ? 6.96 : 6.42) + (shot === 3 ? .9 : 0);
       view.radius = mix(view.radius, mix(radius, closeRadius + margin, sweep), track);
-      view.height = mix(view.height, mix(height, truck ? 1.99 : 1.54, sweep), track);
+      view.height = mix(view.height, mix(height, (truck ? 1.99 : 1.54) + (shot === 2 ? 1.15 : shot === 3 ? .5 : 0), sweep), track);
       view.focus = mix(view.focus, bike ? 1.18 : truck ? 1.07 : .82, track);
       view.fov = mix(view.fov, mix(lens, bike || truck ? 39 : 36, sweep * close), track);
       view.lower = mix(view.lower, mix(bike || truck ? .25 : .31, .03, sweep), track);

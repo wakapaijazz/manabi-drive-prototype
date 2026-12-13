@@ -58,7 +58,7 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8')
   }
   const vehicles = await offlineFetch('vehicle-models.js?v=gt', 'script');
   assert.match(await vehicles.text(), /DriveVehicles/);
-  const script = await offlineFetch('drive-3d.js?v=orbit', 'script');
+  const script = await offlineFetch('drive-3d.js?v=scenery', 'script');
   assert.match(await script.text(), /class DriveScene/);
   const questions = await offlineFetch('questions.js?v=gt', 'script');
   const questionsText = await questions.text();

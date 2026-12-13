@@ -287,3 +287,30 @@ for (let ms = 0; ms < straight * 1000; ms += 16) {
   assert.ok(Math.abs(drive.camera.position.x - drive.car.position.x) < .01);
 }
 console.log('Parked orbit, launch, cornering, narrow-screen framing and reduced motion passed.');
+
+// Successive turns use different camera compositions while the same route stays intact.
+drive.reducedMotion = {matches:false};
+drive.setVehicle({style:'racer', id:'camera-test'});
+const angles = [], heights = [];
+for (let shot = 0; shot < 4; shot++) {
+  drive.reset(2, {parked:true});
+  drive.cameraSequence = shot;
+  drive.beginApproach(10);
+  for (let i = 0; i < 180; i++) frame();
+  const duration = drive.startTurn(0, true);
+  let peak = 0, peakHeight = 0;
+  for (let ms = 0; ms < duration * 1000; ms += 16) {
+    frame();
+    if (ms % 160 === 0) checkFraming();
+    const offset = drive.car.rotation.y - drive.view.heading;
+    if (Math.abs(offset) > Math.abs(peak)) {
+      peak = offset;
+      peakHeight = drive.camera.position.y;
+    }
+  }
+  angles.push(peak);
+  heights.push(peakHeight);
+}
+assert.ok(angles[0] > .35 && angles[1] < -.35, 'the first two views frame opposite sides');
+assert.ok(heights[2] > heights[0] + .35, 'the third view is elevated');
+console.log('Alternating camera sides and elevated framing stay within the narrow screen.');
